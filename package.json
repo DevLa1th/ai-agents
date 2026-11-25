@@ -1,0 +1,38 @@
+{
+  "name": "agentoffice",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A visual multi-agent workspace: watch a pixel-art team of AI agents build a project together.",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k -n server,web -c blue,magenta \"npm:dev:server\" \"node scripts/wait-for-api.mjs && vite\"",
+    "dev:server": "tsx watch --clear-screen=false --include ./.env --exclude ./workspace --exclude ./data server/index.ts",
+    "dev:web": "vite",
+    "build": "vite build",
+    "start": "tsx server/index.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "dry-run:claude": "node scripts/claude-dry-run.mjs",
+    "build:online": "vite build --mode online",
+    "preview:online": "vite preview --mode online --port 4173"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.133.0",
+    "playwright": "^1.64.1",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "three": "^0.186.1",
+    "ws": "^8.22.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.4",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.186.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.1.2",
+    "concurrently": "^10.0.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.4"
+  }
+}

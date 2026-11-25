@@ -1,0 +1,33 @@
+{
+  "_note": "US dollars per 1 million tokens. Check https://www.anthropic.com/pricing and edit as prices change. cacheRead/cacheWrite are prompt-cache prices (writes use the 5-minute cache, 1.25x input). Claude Haiku 5.5 costs more for prompts over 100K tokens; this app's prompts stay well under that. Simulated runs are priced with CLAUDE_MODEL so the meter shows what a real run would roughly cost.",
+  "models": {
+    "claude-haiku-5-5": {
+      "label": "Haiku 5.5",
+      "input": 0.1,
+      "output": 0.5,
+      "cacheRead": 0.01,
+      "cacheWrite": 0.125
+    },
+    "claude-sonnet-5-5": {
+      "label": "Sonnet 5.5",
+      "input": 2,
+      "output": 10,
+      "cacheRead": 0.2,
+      "cacheWrite": 2.5
+    },
+    "claude-opus-5-5": {
+      "label": "Opus 5.5",
+      "input": 4,
+      "output": 20,
+      "cacheRead": 0.2,
+      "cacheWrite": 5
+    },
+    "claude-fable-5-1": {
+      "label": "Fable 5.1",
+      "input": 10,
+      "output": 50,
+      "cacheRead": 0.25,
+      "cacheWrite": 12.5
+    }
+  }
+}

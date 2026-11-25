@@ -1,0 +1,11 @@
+node_modules/
+web/dist/
+.env
+.env.*
+!.env.example
+# generated at runtime
+workspace/
+data/
+
+# Local tooling (not part of the source)
+.claude/
