@@ -14,8 +14,10 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import gate from "../quality-gate.json" with { type: "json" };
 
-// SonarQube Cloud, EU region, where the devla1th organization lives.
+// SonarQube Cloud, EU region, where the devla1th organization lives, and this
+// repository's project there (the same key as in sonar-project.properties).
 const SERVER = "https://sonarcloud.io";
+const PROJECT = "DevLa1th_ai-agents";
 const REPORT_FILE = ".scannerwork/report-task.txt";
 const RATING = ["", "A", "B", "C", "D", "E"];
 const token = process.env.SONAR_TOKEN;
@@ -47,8 +49,9 @@ function readReport() {
       .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
   );
   if ((report.serverUrl ?? "").replace(/\/$/, "") !== SERVER) fail(`the scan did not go to ${SERVER}.`);
-  if (!report.ceTaskId || !report.projectKey) fail(`${REPORT_FILE} has no analysis id or project key.`);
-  return { taskId: encodeURIComponent(report.ceTaskId), projectKey: encodeURIComponent(report.projectKey) };
+  if (report.projectKey !== PROJECT) fail(`the scan was not for the ${PROJECT} project.`);
+  if (!report.ceTaskId) fail(`${REPORT_FILE} has no analysis id.`);
+  return encodeURIComponent(report.ceTaskId);
 }
 
 // 1. Wait until SonarQube Cloud has processed the upload.
@@ -65,19 +68,19 @@ async function waitForAnalysis(taskId) {
 
 async function main() {
   if (!token) fail("SONAR_TOKEN is not set. In CI it comes from the SonarQube secretless sign-in step.");
-  const { taskId, projectKey } = readReport();
+  const taskId = readReport();
   const task = await waitForAnalysis(taskId);
 
-  // 2. Which pull request or branch was analysed. A pull request is a number.
+  // 2. Which pull request or branch was analysed. A pull request is a number;
+  //    a branch name is only sent back to the API, never printed.
   const pr = Number.parseInt(task.pullRequest ?? "", 10);
-  const branch = encodeURIComponent(task.branch ?? "main");
-  const scope = pr > 0 ? `pullRequest=${pr}` : `branch=${branch}`;
+  const scope = pr > 0 ? `pullRequest=${pr}` : `branch=${encodeURIComponent(task.branch ?? "main")}`;
 
   // 3. Read the measures. Metric names differ between SonarQube modes, so each
   //    condition lists alternatives and the first one the server knows is used.
   const known = new Set((await api("/api/metrics/search?ps=500")).metrics.map((m) => m.key));
   const wanted = [...new Set(gate.conditions.flatMap((c) => c.metrics).filter((k) => known.has(k)))];
-  const { component } = await api(`/api/measures/component?component=${projectKey}&${scope}&metricKeys=${wanted.join(",")}`);
+  const { component } = await api(`/api/measures/component?component=${PROJECT}&${scope}&metricKeys=${wanted.join(",")}`);
   const values = Object.fromEntries(component.measures.map((m) => [m.metric, m.period?.value ?? m.periods?.[0]?.value ?? m.value]));
 
   // 4. Check each condition. No value means nothing to measure (for example no
@@ -91,7 +94,7 @@ async function main() {
   });
 
   const failed = rows.filter((r) => !r.ok);
-  const where = pr > 0 ? `pull request #${pr}` : `branch ${branch}`;
+  const where = pr > 0 ? `pull request #${pr}` : "branch analysis";
   const lines = [
     `### ${failed.length ? "❌ Quality gate failed" : "✅ Quality gate passed"} (${where})`,
     "",
@@ -99,7 +102,7 @@ async function main() {
     "|---|---|---|---|---|",
     ...rows.map((r) => `| ${r.ok ? "✅" : "❌"} ${r.id} | ${r.label} (\`${r.metric}\`) | ${r.value} | ${r.limit} | ${r.objective} |`),
     "",
-    `[Open the analysis in SonarQube Cloud](${SERVER}/dashboard?id=${projectKey}&${scope})`,
+    `[Open the analysis in SonarQube Cloud](${SERVER}/dashboard?id=${PROJECT}${pr > 0 ? `&pullRequest=${pr}` : ""})`,
   ];
   console.log(lines.join("\n"));
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
