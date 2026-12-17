@@ -1,0 +1,22 @@
+# AgentOffice in Docker:  docker compose up --build   then open http://localhost:8787
+# SonarQube runs in SonarQube Cloud (Set-up B), so the stack is the application only.
+services:
+  agentoffice:
+    build: .
+    image: agentoffice:local
+    ports:
+      - "127.0.0.1:8787:8787" # reachable from this computer only
+    env_file:
+      - path: .env # BRAIN, CLAUDE_MODEL, BUDGET_USD and ANTHROPIC_API_KEY; read at run time, never copied into the image
+        required: false
+    environment:
+      HOST: 0.0.0.0
+      AGENTOFFICE_STATE_DIR: /state
+    volumes:
+      - agentoffice-state:/state # runs, team memory and the agents' workspace survive restarts
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  agentoffice-state:
