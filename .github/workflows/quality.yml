@@ -22,6 +22,9 @@ jobs:
     name: Build, test, SonarQube gate
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # secretless analysis: GitHub's OIDC identity is exchanged for a short-lived SonarQube token
     steps:
       - uses: actions/checkout@v7
         with:
@@ -40,15 +43,22 @@ jobs:
       - name: Read the version
         id: version
         run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      # No stored secret: SonarQube issues a token for this project that expires after 30 minutes.
+      # It is passed only to the two steps that need it.
+      - name: SonarQube Cloud sign-in (secretless)
+        id: sonar-auth
+        uses: SonarSource/sonarqube-auth-action@v1
+        with:
+          export-env: false
       - name: SonarQube Cloud analysis
         uses: SonarSource/sonarqube-scan-action@v9
         env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_TOKEN: ${{ steps.sonar-auth.outputs.sonar-token }}
         with:
           args: -Dsonar.projectVersion=${{ steps.version.outputs.version }}
       - name: Quality gate (fails the build when a condition fails)
         env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_TOKEN: ${{ steps.sonar-auth.outputs.sonar-token }}
         run: node scripts/quality-gate.mjs
 
   container:

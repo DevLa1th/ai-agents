@@ -3,13 +3,13 @@
 // pull request (or branch), checks them against quality-gate.json and fails
 // the job when a condition fails.
 //
-// Needs SONAR_TOKEN (a GitHub secret; never printed). Reads the analysis id
+// Needs SONAR_TOKEN: the short-lived token from the secretless sign-in step (never printed). Reads the analysis id
 // from .scannerwork/report-task.txt, written by the SonarQube scan step.
 
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 
 const token = process.env.SONAR_TOKEN;
-if (!token) fail("SONAR_TOKEN is not set. Add it as a repository secret (Settings > Secrets and variables > Actions).");
+if (!token) fail("SONAR_TOKEN is not set. In CI it comes from the SonarQube secretless sign-in step.");
 
 const reportFile = ".scannerwork/report-task.txt";
 if (!existsSync(reportFile)) fail(`${reportFile} not found: run the SonarQube scan step first.`);
