@@ -9,7 +9,7 @@
    - *Dependency review*: no new dependency with a HIGH or CRITICAL vulnerability;
    - *Conventional PR title*.
 5. **Review.** One approving review from another group member (code owners in `.github/CODEOWNERS`).
-6. **Release.** Versions follow semantic versioning; each release gets a tag (`v1.0.0`) and an entry in `CHANGELOG.md`.
+6. **Release.** Versions follow semantic versioning; each release gets a tag (`v0.1.0`, `v1.0.0`) and an entry in `CHANGELOG.md`.
 
 ## Defect lifecycle (GitHub Projects board)
 
