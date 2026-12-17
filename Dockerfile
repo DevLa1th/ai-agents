@@ -3,7 +3,7 @@
 # Build: docker build -t agentoffice:local .    Run: docker compose up
 
 # ---- 1. build: all dependencies, then the production UI bundle (web/dist) ----
-FROM node:24-bookworm-slim AS build
+FROM node:26-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -11,13 +11,13 @@ COPY . .
 RUN npm run build
 
 # ---- 2. deps: production dependencies only (no Vite, Vitest or TypeScript) ----
-FROM node:24-bookworm-slim AS deps
+FROM node:26-bookworm-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 
 # ---- 3. runtime ----
-FROM node:24-bookworm-slim AS runtime
+FROM node:26-bookworm-slim AS runtime
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     SERVER_PORT=8787 \
