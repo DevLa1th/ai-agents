@@ -1,58 +1,76 @@
 {
-  "name": "AgentOffice gate (Phase 1 design)",
-  "about": "The group's quality-gate design, checked by scripts/quality-gate.mjs against SonarQube Cloud's results for each pull request and each push to main. SonarQube Cloud's free plan cannot store a custom gate, so the gate lives here, under change control.",
+  "name": "AgentOffice gate (SQA plan v1, section 10)",
+  "about": "The quality gate of the group's SQA plan v1 (section 10), checked by scripts/quality-gate.mjs against SonarQube Cloud's results for each pull request and each push to main. The plan's thresholds are kept; they are applied to new code, because SonarQube Cloud analyses pull requests and keeps history (the plan used overall code only because a temporary Community Build server had no earlier analysis). SonarQube Cloud's free plan cannot store a custom gate, so the gate lives here, under change control.",
   "conditions": [
     {
       "id": "QG1",
-      "label": "New bugs",
-      "metrics": ["new_bugs", "new_software_quality_reliability_issues"],
-      "op": "<=",
-      "threshold": 0,
-      "objective": "Reliability: a run must not break because of new code"
+      "label": "Line coverage on new code",
+      "metrics": ["new_line_coverage", "new_coverage"],
+      "op": ">=",
+      "threshold": 80,
+      "unit": "%",
+      "source": "Plan §10 (QO6, M9)"
     },
     {
       "id": "QG2",
-      "label": "New vulnerabilities",
-      "metrics": ["new_vulnerabilities", "new_software_quality_security_issues"],
-      "op": "<=",
-      "threshold": 0,
-      "objective": "Security: model output and boss input are untrusted (OWASP Top 10)"
-    },
-    {
-      "id": "QG3",
-      "label": "Maintainability rating on new code",
-      "metrics": ["new_maintainability_rating", "new_software_quality_maintainability_rating"],
-      "op": "<=",
-      "threshold": 1,
-      "display": "rating",
-      "objective": "Maintainability: new code is rated A"
-    },
-    {
-      "id": "QG4",
-      "label": "Coverage on new code",
-      "metrics": ["new_coverage"],
-      "op": ">=",
-      "threshold": 70,
-      "unit": "%",
-      "objective": "Test strategy: at least 70% of new lines run by unit tests"
-    },
-    {
-      "id": "QG5",
       "label": "Duplicated lines on new code",
       "metrics": ["new_duplicated_lines_density"],
       "op": "<=",
       "threshold": 3,
       "unit": "%",
-      "objective": "Maintainability: no copy-paste code"
+      "source": "Plan §10 (QO6, M11)"
+    },
+    {
+      "id": "QG3",
+      "label": "Reliability rating on new code",
+      "metrics": ["new_reliability_rating"],
+      "op": "<=",
+      "threshold": 1,
+      "display": "rating",
+      "source": "Plan §10"
+    },
+    {
+      "id": "QG4",
+      "label": "Security rating on new code",
+      "metrics": ["new_security_rating"],
+      "op": "<=",
+      "threshold": 1,
+      "display": "rating",
+      "source": "Plan §10 (QO4)"
+    },
+    {
+      "id": "QG5",
+      "label": "Maintainability rating on new code",
+      "metrics": ["new_maintainability_rating"],
+      "op": "<=",
+      "threshold": 1,
+      "display": "rating",
+      "source": "Plan §10 (QO6, M10)"
     },
     {
       "id": "QG6",
-      "label": "Security hotspots reviewed",
+      "label": "New blocker issues",
+      "metrics": ["new_blocker_violations"],
+      "op": "<=",
+      "threshold": 0,
+      "source": "Plan §10"
+    },
+    {
+      "id": "QG7",
+      "label": "New critical (high-severity) issues",
+      "metrics": ["new_critical_violations"],
+      "op": "<=",
+      "threshold": 0,
+      "source": "Plan §10"
+    },
+    {
+      "id": "QG8",
+      "label": "Security hotspots reviewed on new code",
       "metrics": ["new_security_hotspots_reviewed"],
       "op": ">=",
       "threshold": 100,
       "unit": "%",
-      "objective": "Security: every new hotspot is reviewed before merge"
+      "source": "Added in Phase 2 (plan §10 reviews hotspots on the server)"
     }
   ]
 }

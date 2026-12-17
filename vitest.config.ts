@@ -11,7 +11,9 @@ export default defineConfig({
       provider: "v8",
       reporter: ["text-summary", "lcov"],
       reportsDirectory: "coverage",
-      include: ["server/**/*.ts", "shared/**/*.ts", "web/src/state/**/*.ts", "web/src/lib/**/*.ts"],
+      // All of our own code, tested or not (SQA plan section 8: our own code is never left out).
+      include: ["server/**/*.ts", "shared/**/*.ts", "web/src/**/*.{ts,tsx}", "scripts/**/*.{ts,mjs}"],
+      exclude: ["**/*.d.ts"],
     },
   },
 });

@@ -1,5 +1,6 @@
 # Quality pipeline: build -> unit tests with coverage -> SonarQube Cloud analysis -> quality gate,
-# plus the Docker image: build, scan for vulnerabilities, start it and check it answers.
+# an npm dependency audit, and the Docker image: build, scan for vulnerabilities, start it and
+# check it answers.
 # A failed step fails the check, and branch protection then blocks the merge.
 name: Quality pipeline
 
@@ -60,6 +61,20 @@ jobs:
         env:
           SONAR_TOKEN: ${{ steps.sonar-auth.outputs.sonar-token }}
         run: node scripts/quality-gate.mjs
+
+  audit:
+    name: Dependency audit (npm)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # SQA plan v1, section 12: fails on any high or critical advisory in the
+      # dependencies, including the development tools (the dev server runs them).
+      - name: npm audit (fails on high or critical)
+        run: npm audit --audit-level=high
 
   container:
     name: Docker image and scan
