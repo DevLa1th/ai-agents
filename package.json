@@ -14,7 +14,9 @@
     "dry-run:claude": "node scripts/claude-dry-run.mjs",
     "build:online": "vite build --mode online",
     "preview:online": "vite preview --mode online --port 4173",
-    "prompts": "tsx scripts/print-prompts.ts"
+    "prompts": "tsx scripts/print-prompts.ts",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.133.0",
@@ -22,6 +24,7 @@
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "three": "^0.186.1",
+    "tsx": "^4.23.15",
     "ws": "^8.22.0"
   },
   "devDependencies": {
@@ -31,9 +34,10 @@
     "@types/three": "^0.186.0",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.1.2",
+    "@vitest/coverage-v8": "^5.1.2",
     "concurrently": "^10.0.6",
-    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vite": "^8.3.4"
+    "vite": "^8.3.4",
+    "vitest": "^5.1.2"
   }
 }
