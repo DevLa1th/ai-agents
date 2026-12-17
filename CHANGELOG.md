@@ -20,6 +20,7 @@ First baseline under change control (SQA plan v1, section 7: first green pipelin
 
 ### Fixed
 - `ws` upgraded to 8.23.3: 8.22.0 let a client exhaust the server's memory with pong responses (GHSA-37g9-w4hg-h9qr, #8).
+- `vite` upgraded to 8.4.4: 8.3.4 let a network-exposed development server run remote code (GHSA-p4f5-76q4-ffq7, found by the new npm audit job, #12).
 - The quality-gate script no longer builds request URLs or log lines from the scanner report: the server is fixed and ids are URL-encoded (3 vulnerabilities found by SonarQube Cloud on the first analysis, #11).
 - The image installs Debian security updates and drops npm and corepack, which it never runs (the image scan found a vulnerable `tar` inside npm).
 
