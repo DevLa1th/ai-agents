@@ -45,6 +45,9 @@ export const config = {
   simSpeed: num("SIM_SPEED", 1, 0.1, 20),
   // SERVER_PORT, not PORT: tools that launch dev servers often set PORT for the web UI.
   port: num("SERVER_PORT", 8787, 1, 65535),
+  // Only this machine by default. The Docker image sets HOST=0.0.0.0 and Compose
+  // publishes the port on 127.0.0.1 only, so it stays local either way.
+  host: process.env.HOST?.trim() || "127.0.0.1",
 };
 
 /** USD per million tokens, from server/pricing.json (edit that file to update). */

@@ -1,0 +1,21 @@
+# Never send secrets or local state into the image build
+.env
+.env.*
+!.env.example
+workspace/
+data/
+docs/
+.claude/
+
+# Rebuilt inside the image or not needed there
+node_modules/
+web/dist/
+web/dist-online/
+coverage/
+reports/
+.scannerwork/
+.git/
+.github/
+tests/
+*.md
+!README.md

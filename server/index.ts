@@ -124,7 +124,7 @@ wss.on("connection", (ws, req) => {
   });
 });
 
-server.listen(config.port, "127.0.0.1", () => {
+server.listen(config.port, config.host, () => {
   console.log(`[agentoffice] server on http://localhost:${config.port}  brain=${config.brain}  model=${config.model}`);
   if (config.brain === "claude" && !config.hasApiKey) console.warn("[agentoffice] BRAIN=claude but ANTHROPIC_API_KEY is missing. Runs will fail to start.");
 });
