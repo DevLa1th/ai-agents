@@ -13,6 +13,7 @@ All notable changes, newest first. The format follows [Keep a Changelog](https:/
 
 ### Fixed
 - `ws` upgraded to 8.23.3: 8.22.0 let a client exhaust the server's memory with pong responses (GHSA-37g9-w4hg-h9qr, #8).
+- The quality-gate script no longer builds request URLs or log lines from the scanner report: the server is fixed and ids are URL-encoded (3 vulnerabilities found by SonarQube Cloud on the first analysis, #11).
 - The image installs Debian security updates and drops npm and corepack, which it never runs (the image scan found a vulnerable `tar` inside npm).
 
 ### Changed
