@@ -1,0 +1,58 @@
+{
+  "name": "AgentOffice gate (Phase 1 design)",
+  "about": "The group's quality-gate design, checked by scripts/quality-gate.mjs against SonarQube Cloud's results for each pull request and each push to main. SonarQube Cloud's free plan cannot store a custom gate, so the gate lives here, under change control.",
+  "conditions": [
+    {
+      "id": "QG1",
+      "label": "New bugs",
+      "metrics": ["new_bugs", "new_software_quality_reliability_issues"],
+      "op": "<=",
+      "threshold": 0,
+      "objective": "Reliability: a run must not break because of new code"
+    },
+    {
+      "id": "QG2",
+      "label": "New vulnerabilities",
+      "metrics": ["new_vulnerabilities", "new_software_quality_security_issues"],
+      "op": "<=",
+      "threshold": 0,
+      "objective": "Security: model output and boss input are untrusted (OWASP Top 10)"
+    },
+    {
+      "id": "QG3",
+      "label": "Maintainability rating on new code",
+      "metrics": ["new_maintainability_rating", "new_software_quality_maintainability_rating"],
+      "op": "<=",
+      "threshold": 1,
+      "display": "rating",
+      "objective": "Maintainability: new code is rated A"
+    },
+    {
+      "id": "QG4",
+      "label": "Coverage on new code",
+      "metrics": ["new_coverage"],
+      "op": ">=",
+      "threshold": 70,
+      "unit": "%",
+      "objective": "Test strategy: at least 70% of new lines run by unit tests"
+    },
+    {
+      "id": "QG5",
+      "label": "Duplicated lines on new code",
+      "metrics": ["new_duplicated_lines_density"],
+      "op": "<=",
+      "threshold": 3,
+      "unit": "%",
+      "objective": "Maintainability: no copy-paste code"
+    },
+    {
+      "id": "QG6",
+      "label": "Security hotspots reviewed",
+      "metrics": ["new_security_hotspots_reviewed"],
+      "op": ">=",
+      "threshold": 100,
+      "unit": "%",
+      "objective": "Security: every new hotspot is reviewed before merge"
+    }
+  ]
+}
