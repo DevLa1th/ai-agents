@@ -7,6 +7,10 @@ export type Task =
   | { kind: "kickoff" }
   | { kind: "design"; attempt: number; feedback?: string }
   | { kind: "build"; feedback?: string }
+  /** Edit runs: Mira records how the boss's existing site looks, without changing it. */
+  | { kind: "survey" }
+  /** Edit runs: Kai makes the changes the boss asked for in their existing files. */
+  | { kind: "edit" }
   | { kind: "review"; attempt: number }
   | { kind: "fix"; findings: string[] }
   | { kind: "polish" }
@@ -55,9 +59,19 @@ export interface ChatLine {
   text: string;
 }
 
+/** The boss's own project, in an edit run. */
+export interface ExistingProject {
+  name: string;
+  /** Files in the boss's folder that weren't copied (images, fonts...): pages may still use them. */
+  skipped: string[];
+}
+
 export interface BrainContext {
   runId: string;
+  /** In an edit run, what the boss asked to change. */
   goal: string;
+  /** Set in edit runs: the team changes this project instead of building a new one. */
+  project?: ExistingProject;
   templateId: string;
   agent: AgentId;
   task: Task;

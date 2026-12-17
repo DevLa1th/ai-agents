@@ -11,11 +11,11 @@ export function buildPreview(files: Record<string, FileState>): string | null {
   if (!html) return null;
   let out = html.replace(/<meta[^>]+http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, "");
   out = out.replace(/<link\b[^>]*href=["']([^"']+\.css)["'][^>]*>/gi, (tag, href: string) => {
-    const f = files[href.replace(/^\.\//, "")];
+    const f = files[href.replace(/^\.?\//, "")];
     return f ? `<style>\n${f.content.replace(/<\/style/gi, "<\\/style")}\n</style>` : tag;
   });
   out = out.replace(/<script\b[^>]*src=["']([^"']+\.js)["'][^>]*>\s*<\/script>/gi, (tag, src: string) => {
-    const f = files[src.replace(/^\.\//, "")];
+    const f = files[src.replace(/^\.?\//, "")];
     return f ? `<script>\n${f.content.replace(/<\/script/gi, "<\\/script")}\n</script>` : tag;
   });
   return out;

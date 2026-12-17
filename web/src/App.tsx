@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import type { AgentId, BrainKind, ClientCommand, ModelOption, RunEvent, ServerMessage, TemplateInfo } from "@shared/types";
+import type { AgentId, BrainKind, ClientCommand, ImportedFile, ModelOption, RunEvent, ServerMessage, StagedProject, TemplateInfo } from "@shared/types";
 import { AgentStrip } from "./components/AgentStrip";
 import { ChatPanel } from "./components/ChatPanel";
 import { CostMeter } from "./components/CostMeter";
@@ -35,6 +35,7 @@ export function App() {
   const [live, dispatchLive] = useReducer(reducer, null, () => initialState());
   const [replayState, dispatchReplay] = useReducer(reducer, null, () => initialState());
   const [info, setInfo] = useState<Info | null>(null);
+  const [staged, setStaged] = useState<StagedProject | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [recipient, setRecipient] = useState<AgentId | "all">("all");
   const [focusToken, setFocusToken] = useState(0);
@@ -58,6 +59,10 @@ export function App() {
           setInfo({ brain: msg.brain, model: msg.model, models: msg.models ?? [], templates: msg.templates, defaultBudgetUsd: msg.defaultBudgetUsd });
           dispatchLive({ type: "reset", memory: msg.memory });
           if (msg.events.length) dispatchLive({ type: "events", events: msg.events });
+          setStaged(msg.staged ?? null);
+          break;
+        case "staged":
+          setStaged(msg.staged);
           break;
         case "event":
           dispatchLive({ type: "events", events: [msg.event] });
@@ -80,6 +85,8 @@ export function App() {
     },
     [rawSend, toast],
   );
+
+  const onOpened = useCallback((files: ImportedFile[]) => dispatchLive({ type: "opened", files }), []);
 
   const replay = useReplay(
     useCallback((events: RunEvent[]) => dispatchReplay({ type: "events", events }), []),
@@ -133,6 +140,9 @@ export function App() {
         replaying={replay.active}
         send={send}
         onOpenReplay={() => setReplayOpen(true)}
+        staged={staged}
+        onOpened={onOpened}
+        toast={toast}
         reducedMotion={reducedMotion}
         onToggleMotion={() => setReducedMotion((v) => !v)}
       />

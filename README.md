@@ -5,14 +5,16 @@ Watch a team of AI agents build a software project together, live, on the 42nd f
 The app itself is laid out like an architect's drawing set: warm paper, ink and hairline rules, a title block across the top, and numbered sheets (A1 the office, A2 the team chat, A3 the live site, A4 notes and costs). The only colour comes from the team. Labels use a DIN-style signage face (Bahnschrift, which ships with Windows; other systems fall back to DIN Alternate or their system font) and the conversation is set in a book serif.
 
 - **Ada** (Project Lead) breaks the goal into tasks and routes your feedback.
-- **Mira** (Designer) picks the palette, type and layout, and drafts a wireframe.
-- **Kai** (Engineer) writes the real HTML, CSS and JavaScript.
+- **Mira** (Designer) picks the palette, type and layout, and builds a styled mockup of the page for you to approve.
+- **Kai** (Engineer) turns the mockup into the working site (HTML, CSS and JavaScript) and checks it in a real browser.
 - **Rex** (Security) reviews the code and blocks it until problems are fixed.
 - **Iris** (Art Director) opens the finished page in a real browser, takes screenshots at desktop and phone sizes, measures contrast and layout, and sends Kai concrete fixes.
-- **Quinn** (QA Tester) checks every link, form label, empty input and the phone layout, and sends bugs back to Kai.
+- **Quinn** (QA Tester) loads the page in a real browser, walks through every feature in the goal, checks links, labels, empty input and the phone layout, and sends bugs back to Kai.
 - **Ollie** (Docs) writes the README.
 
-You are the boss. You approve or reject each step, pause anyone, and send comments like "make it darker" that change what the team does next.
+You are the boss. You approve or reject each step (or tick **Auto-approve** to let the team run start to finish), pause anyone, and send comments like "make it darker" that change what the team does next.
+
+How the agents are wired (pipeline, inputs and outputs, APIs) is in [ARCHITECTURE.md](ARCHITECTURE.md). Every prompt is in [agent-prompts.md](agent-prompts.md).
 
 It works **without an API key** (a scripted "simulated brain"), and switches to real Claude agents by changing one line.
 
@@ -40,7 +42,24 @@ For a production-style build: `npm run build`, then `npm start`, then open http:
 ## Using it
 
 ### Start a run
-Pick a template in the top bar (coffee shop landing page, to-do app, portfolio page) or type your own goal, set a budget, and press **Start**.
+Pick a template in the top bar (coffee shop landing page, to-do app, portfolio page) or type your own goal, pick a model, set a budget, and press **Start**. Tick **Auto-approve** if you want the team to go from goal to finished site without stopping at the approval gates.
+
+### Edit a site you already have
+Press **Open project** in the top bar and pick the folder that holds your site's `index.html`. The browser may ask you to confirm that you want to upload the folder: it only goes to the app's own server on your computer, nowhere else.
+
+The top bar then shows the project's name and how many files were opened. Type what you want changed (for example "add a dark mode button" or "make the contact form check the email address") and press **Start edits**. The team works on a **copy**: your folder is never changed. When they're done, press **Download** and copy the changed files back into your folder (the run report lists which ones changed). Press **✕** next to the project name to go back to building a new site.
+
+An edit run goes like this: Ada reads the site and plans the change, Mira records how the site already looks (colors, fonts) so nothing drifts, Kai makes the change, Rex, Iris and Quinn check it (and Kai fixes what they find), and Ollie adds a "Changes" section to the README. You approve twice: before the security review, and at the end.
+
+What can be opened:
+
+- Plain websites: `.html`, `.css`, `.js`, plus `.md`, `.json`, `.txt` and `.svg` files. Up to 80 files, 256 KB each and 2 MB in all.
+- Images, fonts and other files are left out. The team can't see them, but keeps every link to them, and Iris's browser shows a grey box where a left-out image goes.
+- Hidden folders (like `.git`) and `node_modules` are skipped.
+- File and folder names inside the project must use English letters, numbers, `-`, `_`, `.` and spaces. Files with other names (Arabic letters, for example) are left out, and the top bar says how many.
+- Sites that need a build step (React, TypeScript, Vue, Tailwind's compiler and so on) won't work: the team can only change files the browser runs as they are.
+
+In simulated mode (no API key) the team runs every check on your files and writes what it found to `CHANGES.md`, but doesn't change your code: that needs real Claude.
 
 ### 1. Team conversations
 Agents talk to each other in speech bubbles above their heads and in the **Team chat** panel (sender, recipient and time on every message). Toggle **Show events** to hide or show system lines like phase changes and handoffs.
@@ -128,6 +147,8 @@ Press **Download** at the top of the Live preview panel. You get one `.zip` name
 - `team-notes.md`: the brand, decisions, lessons and your preferences,
 - `run-report.md`: the timeline, each agent's time, tokens and cost, the file list, and the full chat transcript.
 
+For an edit run, the zip holds your opened files with the team's changes, and the extras (`screenshots/`, `team-notes.md`, `run-report.md`) go in an `agent-office/` folder inside it, so you can unzip it over your own folder without mixing them in. Images and other files that weren't opened aren't in the zip; they're still in your folder.
+
 It works for old runs too: open **Replay**, pick a run, and press **Download**. The zip is built from the recorded run, so it doesn't matter that the `workspace/` folder only keeps the latest run (it's cleared when a new run starts).
 
 ### Iris's screenshots
@@ -136,7 +157,7 @@ After the polish pass, Iris opens the page in a real headless browser and looks 
 The page is served to the browser straight from the workspace, and every outside request is blocked, so the site can't reach the internet. Screenshots are kept in `data/screenshots/` so replays can show them.
 
 ### 4. You're the boss
-- **Approval gates** appear as a card in the chat: design direction, "send to security review?", and final sign-off. **Approve**, or **Reject** with a reason (for example "make it darker" or "use green"). The agent reworks it and asks again.
+- **Approval gates** appear as a card in the chat: design direction, "send to security review?", and final sign-off. **Approve**, or **Reject** with a reason (for example "make it darker" or "use green"). The agent reworks it and asks again. The run waits at each gate until you answer, unless you started it with **Auto-approve** ticked.
 - **Comments**: use the box at the bottom of the chat. Send to everyone (Ada routes it to the right person) or to one agent. Visual feedback like *darker, lighter, blue, green, bigger headings, rounder, serif, playful* changes the real files.
 - **Pause / Resume** the whole run in the top bar, or one agent with the pause button on their card.
 - **Stop** ends the run.
@@ -144,7 +165,9 @@ The page is served to the browser straight from the workspace, and every outside
 ### 5. Shared memory (Team notes)
 Agents record brand colors, the tech stack, decisions, **lessons** (mistakes Rex caught) and **boss preferences** in `data/project-memory.json`. They read it before every task.
 
-Memory carries across runs. Try it: run the coffee shop once (Rex will catch an XSS bug, Iris will catch secondary text faded until it's unreadable, and Quinn will catch a phone-layout bug), then run it again. Kai reads the lessons and gets it right from the start, and Rex, Iris and Quinn notice. Your preferences ("make it darker") are applied automatically to the next project too.
+**Lessons** and your **preferences** carry across runs. Try it: run the coffee shop once (Rex will catch an XSS bug, Iris will catch secondary text faded until it's unreadable, and Quinn will catch a phone-layout bug), then run it again. Kai reads the lessons and gets it right from the start, and Rex, Iris and Quinn notice. Your preferences ("make it darker") are applied automatically to the next project too.
+
+Project notes don't leak between projects: when you start a run with a different goal, the last project's name, brand colors, stack and decisions are cleared, so an old palette can't end up in the new site. Running the same goal again keeps everything.
 
 Click **Edit** in Team notes to change memory by hand (it's validated before saving), or **Reset** to wipe it.
 
@@ -196,7 +219,7 @@ Then:
 
 3. Save `.env`. The server restarts by itself (or restart `npm run dev`), and the badge in the top bar changes from **Simulated** to **Claude**.
 
-Nothing else changes. Each agent gets its own system prompt (role, personality, team rules) and its own set of tools: `send_message`, `write_file`, `read_file`, `list_files`, `read_memory`, `write_memory`, `update_brand`, `handoff`, `request_approval` and `finish_task`. Iris also gets `look_at_page`, which returns the screenshots to the model as images along with the measurements, so Iris judges the page by what it actually looks like. Every tool call becomes a visible event, and file writes go through the same sandbox. Replies are streamed (so writing a whole file can't time out), and each agent's prompt is cached between its turns, which makes repeat turns much cheaper.
+Nothing else changes. Each agent gets its own system prompt (role, personality, team rules, quality bar) and its own set of tools: `send_message`, `write_file`, `read_file`, `list_files`, `read_memory`, `write_memory`, `update_brand`, `handoff`, `request_approval` and `finish_task`. Mira, Kai and Quinn also get `check_page`, which loads the site in a real browser and reports script errors, sideways scrolling, low contrast and missing files, so they fix problems before handing over. Iris gets `look_at_page`, which returns the screenshots to the model as images along with the measurements, so Iris judges the page by what it actually looks like. Every tool call becomes a visible event, and file writes go through the same sandbox. Replies are streamed (so writing a whole file can't time out), and each agent's prompt is cached between its turns, which makes repeat turns much cheaper.
 
 **Model choice.** Pick the model for each run in the top bar, next to the budget. Every agent in that run uses it, and your browser remembers the choice. `CLAUDE_MODEL` in `.env` is only the starting choice.
 
@@ -205,9 +228,9 @@ Nothing else changes. Each agent gets its own system prompt (role, personality, 
 | Haiku 5.5 | $0.10 / $0.50 | Trying things out cheaply |
 | Sonnet 5.5 | $2 / $10 | Noticeably better sites; a good default for real runs |
 | Opus 5.5 | $4 / $20 | Stronger still |
-| Fable 5.1 | $10 / $50 | Anthropic's most capable model; slower turns and the highest cost |
+| Fable 5.2 | $8 / $40 | Anthropic's most capable model; slower turns and the highest cost |
 
-Raise the budget before an Opus or Fable run: a budget sized for Haiku will pause the run early. In simulated mode the picker also works: the cost meter estimates what the run would cost on that model. The model list and prices come from `server/pricing.json`. You can also set `CLAUDE_EFFORT` (`low`, `medium`, `high`, `xhigh` or `max`) to trade quality for cost; leave it unset for each model's default. To test a model's wiring for free: `npm run dry-run:claude -- claude-opus-5-5`.
+Raise the budget before an Opus or Fable run: a budget sized for Haiku will pause the run early. In simulated mode the picker also works: the cost meter estimates what the run would cost on that model. The model list and prices come from `server/pricing.json`. Each task sets how hard the model thinks: high for designing, building and reviewing, low for chat and bookkeeping. `CLAUDE_EFFORT` (`low`, `medium`, `high`, `xhigh` or `max`) overrides that for every task. To test a model's wiring for free: `npm run dry-run:claude -- claude-opus-5-5`.
 
 **Keep costs under control.** Start with a small budget (for example $0.25) and watch the meter. You can also set a spending limit in the Anthropic Console. Screenshots are the biggest single input: a desktop screen is about 1,400 tokens and a phone screen about 450, and Iris looks at up to four of each per review (at most two reviews per run).
 
@@ -232,7 +255,7 @@ Browser (React)  <-- WebSocket: events / commands -->  Node server
 - **The simulated brain** (`server/brains/simulated.ts`) is scripted but honest. The security review and QA checklist really scan the files on disk, the visual review really opens the page in a browser and reports what it measures, comments really change the brand in memory, and the engineer really checks memory for past lessons. (In simulated mode Iris goes by the measurements; only a real model can also judge the screenshots by eye.)
 - **The camera** (`server/screenshot.ts`) launches a headless browser for each look, serves the workspace to it from a made-up origin (`http://site.test`), scrolls through once so fade-ins have run, then captures each screen and runs the measurements in the page.
 
-In real-Claude mode Quinn still can't open a browser, so Quinn tests by reading the files and tracing what a user would experience. Iris covers how the page looks.
+In real-Claude mode Quinn loads the page with `check_page` to catch real script errors, then reads the files and walks through each feature the way a user would. Iris covers how the page looks. The full picture, with diagrams, is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ### Project layout
 
@@ -254,7 +277,7 @@ shared/               types, agent definitions, templates, validation
 web/src/              React UI (3D studio and 2D office, panels, reducer, replay)
   online/             the online version's in-page runtime and example run
   office/three/       3D: robots, people, the building, rooms, desks, city, effects, screens
-scripts/              dev helpers: start the UI once the API is up, and the Claude dry run
+scripts/              dev helpers: start the UI once the API is up, the Claude dry run, and print-prompts.ts (npm run prompts)
 workspace/            the project the agents build (created at runtime)
 data/                 memory and run logs (created at runtime)
 ```
@@ -287,7 +310,7 @@ Add an entry to `shared/templates.ts`, and for simulated mode a spec in `specFor
 | `BRAIN` | `simulated` | `simulated` or `claude` |
 | `ANTHROPIC_API_KEY` | | Required for `claude` |
 | `CLAUDE_MODEL` | `claude-haiku-5-5` | Model for all agents (also used to price simulated runs) |
-| `CLAUDE_EFFORT` | model default | `low`, `medium`, `high`, `xhigh` or `max` (anything else is ignored with a warning) |
+| `CLAUDE_EFFORT` | set per task | `low`, `medium`, `high`, `xhigh` or `max` for every task (anything else is ignored with a warning) |
 | `BUDGET_USD` | `1.00` | Default budget per run |
 | `SIM_SPEED` | `1` | Speed up simulated runs (for example `3`) |
 | `SERVER_PORT` | `8787` | Backend port |
@@ -302,10 +325,13 @@ Add an entry to `shared/templates.ts`, and for simulated mode a spec in `specFor
 - Iris's browser only sees the workspace files, served from a made-up origin. Every other request (other sites, WebSockets) is blocked, service workers and downloads are off, and a page that hasn't rendered within 45 seconds is closed.
 - Every WebSocket command is validated, and connections from other websites are refused. The server only listens on `127.0.0.1`.
 - The API key stays in `.env` on the server.
+- **Open project** reads your folder in the browser and sends the files to the local server over the same WebSocket. Every path is checked like an agent's write (no `..`, no absolute paths, only the allowed file types) and the size limits are enforced on the server too. Nothing is written to `workspace/` until you press **Start edits**, and your own folder is never written to.
 
 ## Known limitations
 
-- The real-Claude mode has not been run against the live API yet (it was built without a key). `npm run dry-run:claude` proves the wiring works end to end against a fake API that enforces the real API's rules, but it can't tell you how good the agents' work is. Expect some prompt tuning on the first real runs.
+- `npm run dry-run:claude` proves the real-Claude wiring works end to end against a fake API that enforces the real API's rules, but it can't tell you how good the agents' work is. Quality depends mostly on the model: Haiku is for trying the app out; use Sonnet or better for real projects.
+- The agents build plain HTML, CSS and JavaScript sites (no build step, nothing loaded from the internet). Frameworks like React or Tailwind, and backends, are out of reach for now. The same goes for projects you open with **Open project**.
+- An opened project waits in the server's memory until you press **Start edits**. Restarting the server, or starting a different run, forgets it: open the folder again. Reloading the page keeps it, but the file list stays empty until the run starts.
 - Everything in 3D (robots, building, furniture, city) is built from shapes in code, and every surface texture (concrete, wood, stone, carpet, facades) is drawn in code too. There are no imported models or image files.
 - The 3D scene has not been tested on a wide range of graphics hardware. It draws about 400 times a frame (including shadows and the reflective floor) and lowers its own quality if frames get slow. To check it on your machine, run `npm run dev`, open the browser console and type `__office3d.bench()`: it prints the milliseconds one frame takes (under 16 is smooth at 60 frames a second).
 - The website on the hologram screen is a real page laid over the 3D scene, so if you rotate the camera to an unusual angle, a robot passing in front of it won't hide it.

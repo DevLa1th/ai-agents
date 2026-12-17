@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { Browser, Page, Route } from "playwright";
-import { NoBrowserError, VIEWPORTS, type Camera, type Device, type DeviceReport, type PageLook, type Shot } from "./look";
+import { NoBrowserError, VIEWPORTS, type Camera, type Device, type DeviceReport, type LookOptions, type PageLook, type Shot } from "./look";
 import type { Workspace } from "./sandbox";
 
 export { describeLook, NoBrowserError, visualFindings, VIEWPORTS } from "./look";
@@ -26,6 +26,14 @@ const MIME: Record<string, string> = {
   ".svg": "image/svg+xml",
   ".json": "application/json",
 };
+const IMAGE_EXT = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp", ".ico", ".svg"]);
+/**
+ * Shown in place of an image the boss has but the team doesn't (it wasn't
+ * copied). No width or height of its own, so a page that doesn't size the
+ * image gets the browser's default 300px box rather than something too wide.
+ */
+const STAND_IN =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250" preserveAspectRatio="none"><rect width="400" height="250" fill="#d9d6cf"/><path d="M0 0L400 250M400 0L0 250" stroke="#c4c0b6" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>';
 
 // Playwright's own Chromium if it was installed, otherwise the Chrome or Edge already on the machine.
 const BROWSERS = [
@@ -62,14 +70,16 @@ export class PageCamera implements Camera {
     private dir: string,
   ) {}
 
-  async look(runId: string, devices: Device[], signal?: AbortSignal): Promise<PageLook> {
+  async look(runId: string, devices: Device[], opts: LookOptions = {}): Promise<PageLook> {
+    const { signal } = opts;
+    const standIns = new Set((opts.standIns ?? []).map((p) => p.replace(/\\/g, "/").replace(/^\.?\/+/, "").toLowerCase()));
     if (signal?.aborted) throw new Error("Stopped");
     const { browser, name } = await launch();
     const close = () => void browser.close().catch(() => {});
     const timer = setTimeout(close, LOOK_TIMEOUT_MS);
     signal?.addEventListener("abort", close, { once: true });
     try {
-      const results = await Promise.all(devices.map((d) => capture(browser, this.workspace, d)));
+      const results = await Promise.all(devices.map((d) => capture(browser, this.workspace, d, standIns)));
       const look: PageLook = { browser: name, shots: results.flatMap((r) => r.shots), devices: results.map((r) => r.report) };
       await this.save(runId, look.shots);
       return look;
@@ -104,7 +114,7 @@ export class PageCamera implements Camera {
   }
 }
 
-async function capture(browser: Browser, workspace: Workspace, device: Device): Promise<{ shots: Shot[]; report: DeviceReport }> {
+async function capture(browser: Browser, workspace: Workspace, device: Device, standIns: Set<string>): Promise<{ shots: Shot[]; report: DeviceReport }> {
   const vp = VIEWPORTS[device];
   const context = await browser.newContext({
     viewport: { width: vp.width, height: vp.height },
@@ -122,7 +132,7 @@ async function capture(browser: Browser, workspace: Workspace, device: Device): 
     if (errors.length < 5 && !errors.includes(line)) errors.push(line);
   };
   try {
-    await context.route("**/*", (route) => serve(route, workspace, blocked, missing));
+    await context.route("**/*", (route) => serve(route, workspace, blocked, missing, standIns));
     await context.routeWebSocket(/.*/, (ws) => {
       blocked.add(ws.url().slice(0, 160));
       void ws.close();
@@ -160,7 +170,7 @@ async function capture(browser: Browser, workspace: Workspace, device: Device): 
 }
 
 /** Serve workspace files to the page; refuse everything else. */
-async function serve(route: Route, workspace: Workspace, blocked: Set<string>, missing: Set<string>) {
+async function serve(route: Route, workspace: Workspace, blocked: Set<string>, missing: Set<string>, standIns: Set<string>) {
   const url = new URL(route.request().url());
   if (url.origin !== ORIGIN) {
     if (blocked.size < 10) blocked.add(url.href.slice(0, 160));
@@ -173,6 +183,11 @@ async function serve(route: Route, workspace: Workspace, blocked: Set<string>, m
     rel = null;
   }
   const body = rel === null ? null : await workspace.read(rel).catch(() => null);
+  if (body === null && rel !== null && standIns.has(rel.toLowerCase())) {
+    // The boss has this file; the team just can't read it. Images get a grey box, anything else (a font) nothing.
+    if (IMAGE_EXT.has(path.extname(rel).toLowerCase())) return route.fulfill({ status: 200, contentType: "image/svg+xml", body: STAND_IN });
+    return route.fulfill({ status: 204, body: "" });
+  }
   if (body === null) {
     if (rel && rel !== "favicon.ico" && missing.size < 10) missing.add(rel);
     return route.fulfill({ status: 404, contentType: "text/plain", body: "Not found" });

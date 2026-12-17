@@ -9,3 +9,12 @@ data/
 
 # Local tooling (not part of the source)
 .claude/
+
+# Course documents carry names and student IDs: keep them out of the public repo
+docs/*.docx
+docs/architecture-course-submitted/
+
+# Test and analysis output
+coverage/
+.scannerwork/
+reports/

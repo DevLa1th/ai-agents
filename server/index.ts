@@ -85,7 +85,8 @@ const server = http.createServer(async (req, res) => {
 
 // ---------------- WebSocket: live events + commands ----------------
 
-const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 64 * 1024 });
+// Commands are small, except opening a project (up to 2 MB of files, more once escaped as JSON).
+const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 8 * 1024 * 1024 });
 
 function send(ws: WebSocket, msg: ServerMessage) {
   if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));

@@ -15,6 +15,8 @@ export class SimulatedBrain implements Brain {
   readonly kind = "simulated" as const;
   private spec: ProjectSpec | null = null;
   private stage: Stage | null = null;
+  /** Edit runs: what the reviewers found, for Ollie's CHANGES.md. */
+  private notes: string[] = [];
 
   constructor(
     readonly model: string,
@@ -22,6 +24,7 @@ export class SimulatedBrain implements Brain {
   ) {}
 
   think(ctx: BrainContext): ThinkGenerator {
+    if (ctx.project) return new EditScript(ctx, this.speed, this.notes).go();
     this.spec ??= specFor(ctx.templateId, ctx.goal);
     const run = new Script(ctx, this.speed, this.spec, () => this.stage, (s) => (this.stage = s));
     return run.go();
@@ -34,8 +37,8 @@ const rand = (min: number, max: number) => Math.round(min + Math.random() * (max
 
 class Script {
   constructor(
-    private ctx: BrainContext,
-    private speed: number,
+    protected ctx: BrainContext,
+    protected speed: number,
     private spec: ProjectSpec,
     private getStage: () => Stage | null,
     private setStage: (s: Stage) => void,
@@ -45,12 +48,12 @@ class Script {
     return this.ctx.agent;
   }
 
-  private pause(ms: number) {
+  protected pause(ms: number) {
     return this.ctx.sleep(ms / this.speed);
   }
 
   /** Think, bill some tokens, then say something. */
-  private async *say(to: Recipient, text: string, as?: AgentId): Gen {
+  protected async *say(to: Recipient, text: string, as?: AgentId): Gen {
     yield { type: "status", status: "thinking" };
     await this.pause(500 + Math.min(1800, text.length * 14));
     yield { type: "usage", inputTokens: rand(900, 2200) + this.contextTokens(), outputTokens: Math.round(text.length / 3.5) + rand(40, 160) };
@@ -58,12 +61,12 @@ class Script {
     await this.pause(900 + Math.min(1600, text.length * 12));
   }
 
-  private async *work(detail: string, ms: number): Gen {
+  protected async *work(detail: string, ms: number): Gen {
     yield { type: "status", status: "working", detail };
     await this.pause(ms);
   }
 
-  private async *write(path: string, content: string): Gen {
+  protected async *write(path: string, content: string): Gen {
     yield { type: "status", status: "working", detail: `writing ${path}` };
     await this.pause(600 + Math.min(2200, content.length / 3));
     yield { type: "usage", inputTokens: rand(1500, 3000) + this.contextTokens(), outputTokens: Math.round(content.length / 3.6) };
@@ -72,6 +75,8 @@ class Script {
   }
 
   private async *writeProject(stage: Stage, safe: boolean, only?: string[]): Gen {
+    // Never render the template site over a project the boss opened (edit runs use EditScript).
+    if (this.ctx.project) return;
     const files = renderProject(this.spec, this.ctx.getMemory().brand, { stage, safe, mobile: this.knowsMobileLesson(), readable: this.knowsContrastLesson() });
     for (const [path, content] of Object.entries(files)) {
       if (only && !only.includes(path)) continue;
@@ -81,11 +86,11 @@ class Script {
     this.setStage(stage);
   }
 
-  private contextTokens() {
+  protected contextTokens() {
     return this.ctx.recentMessages().length * 40;
   }
 
-  private memory(): Memory {
+  protected memory(): Memory {
     return this.ctx.getMemory();
   }
 
@@ -136,6 +141,10 @@ class Script {
         return yield* this.followup(t.instruction, t.from);
       case "wrapup":
         return yield* this.wrapup();
+      case "survey":
+      case "edit":
+        // Edit-run tasks: EditScript handles those.
+        return { summary: "Not part of a new project" };
     }
   }
 
@@ -143,7 +152,8 @@ class Script {
 
   private async *kickoff(): AsyncGenerator<AgentEvent, TaskResult, EventOutcome | undefined> {
     const s = this.spec;
-    yield* this.say("all", `Morning team! New project: ${s.name}. Goal: "${this.ctx.goal}"`);
+    const g = this.ctx.goal.replace(/\s+/g, " ").trim();
+    yield* this.say("all", `Morning team! New project: ${s.name}. Goal: "${g.length > 220 ? `${g.slice(0, 217).trimEnd()}...` : g}"`);
     yield { type: "memory_write", write: { section: "project", name: s.name, goal: this.ctx.goal } };
     yield* this.say("all", "Plan: Mira designs, Kai builds, Rex reviews security, Iris checks how it looks in a real browser, Quinn tests, Ollie writes the docs. I'll check in with the boss at each gate.");
     yield { type: "memory_write", write: { section: "stack", items: ["HTML", "CSS", "Vanilla JavaScript"] } };
@@ -553,6 +563,218 @@ ${
       yield* this.say("user", "I've noted it in Team notes and adjusted what I could. Take another look.");
     }
     return { summary: "Revised after feedback" };
+  }
+}
+
+// ---------------- edit runs ----------------
+
+const shortText = (t: string, max = 160) => {
+  const g = t.replace(/\s+/g, " ").trim();
+  return g.length > max ? `${g.slice(0, max - 3).trimEnd()}...` : g;
+};
+const numbered = (list: string[]) => list.map((f, i) => `${i + 1}. ${f}`).join("\n");
+/** The scanners name a new project's files; the boss's project has its own names. */
+const generic = (f: string) => f.replace(/\bscript\.js\b/g, "a script").replace(/\bstyles\.css\b/g, "the CSS");
+
+/**
+ * Edit runs on the free simulated brain. It can't really change someone's
+ * code, so it says so and never touches the site's own files: it reads them,
+ * runs the same real checks as a new project (security scan, the browser,
+ * the QA checklist), and Ollie logs the request and what the checks found
+ * in CHANGES.md.
+ */
+class EditScript extends Script {
+  constructor(
+    ctx: BrainContext,
+    speed: number,
+    private notes: string[],
+  ) {
+    super(ctx, speed, specFor("custom", ctx.goal), () => null, () => {});
+  }
+
+  private get project() {
+    return this.ctx.project!;
+  }
+
+  /** Every workspace file with one of these extensions, joined. */
+  private async readAll(exts: string[]): Promise<string> {
+    const files = (await this.ctx.listFiles()).filter((f) => exts.some((e) => f.toLowerCase().endsWith(e)));
+    const parts = await Promise.all(files.map((f) => this.ctx.readFile(f)));
+    return parts.map((p) => p ?? "").join("\n");
+  }
+
+  override async *go(): AsyncGenerator<AgentEvent, TaskResult, EventOutcome | undefined> {
+    const t = this.ctx.task;
+    switch (t.kind) {
+      case "kickoff":
+        return yield* this.kickoffEdit();
+      case "survey":
+        return yield* this.survey();
+      case "edit":
+        return yield* this.change();
+      case "review":
+        return yield* this.securityNotes(t.attempt);
+      case "visual_review":
+        return yield* this.visualNotes();
+      case "test":
+        return yield* this.qaNotes();
+      case "docs":
+        return yield* this.changelog();
+      case "wrapup":
+        yield { type: "memory_write", write: { section: "decisions", text: `Reviewed changes to ${this.project.name} (${new Date().toISOString().slice(0, 10)}).` } };
+        yield* this.say("all", `That's a wrap on ${this.project.name}. Thanks, team.`);
+        return { summary: "Changes reviewed" };
+      case "triage":
+      case "comment":
+      case "followup":
+      case "revise": {
+        const text = t.kind === "followup" ? t.instruction : t.kind === "revise" ? t.feedback : t.text;
+        yield { type: "memory_write", write: { section: "preferences", text } };
+        yield* this.say("user", "Noted in Team notes. In simulated mode I can't change your code; run with real Claude for that.");
+        return { summary: "Noted the boss's comment" };
+      }
+      default:
+        return { summary: "Nothing to do in an edit run" };
+    }
+  }
+
+  private async *kickoffEdit(): AsyncGenerator<AgentEvent, TaskResult, EventOutcome | undefined> {
+    const p = this.project;
+    const files = await this.ctx.listFiles();
+    const count = (ext: string) => files.filter((f) => f.toLowerCase().endsWith(ext)).length;
+    yield* this.say("all", `Morning team! Today we're changing ${p.name}, the boss's own site. The request: "${shortText(this.ctx.goal, 220)}"`);
+    yield { type: "memory_write", write: { section: "project", name: p.name } };
+    const stack = ["HTML", "CSS", ...(count(".js") ? ["JavaScript"] : [])];
+    yield { type: "memory_write", write: { section: "stack", items: stack } };
+    const kept = p.skipped.length ? `, and ${p.skipped.length} file(s) we couldn't copy (images and such), so keep every link to them` : "";
+    yield* this.say("all", `It has ${count(".html")} HTML, ${count(".css")} CSS and ${count(".js")} JavaScript file(s)${kept}. Plan: Mira notes how it looks, Kai makes the changes, then Rex, Iris and Quinn check the site and Ollie updates the docs.`);
+    yield* this.say("all", "Heads up: this is the free simulated mode. We'll walk through every step and run the real checks on your files, but we can't rewrite your code. Switch to real Claude for actual changes.");
+    yield { type: "handoff", to: "design", what: "change request" };
+    return { summary: "Kicked off the changes" };
+  }
+
+  private async *survey(): AsyncGenerator<AgentEvent, TaskResult, EventOutcome | undefined> {
+    yield* this.say("code", "Reading the stylesheets before anything changes.");
+    const css = await this.readAll([".css"]);
+    const html = await this.readAll([".html"]);
+    yield { type: "usage", inputTokens: Math.round((css.length + html.length) / 3.5) + 1200, outputTokens: rand(250, 500) };
+    yield* this.work("noting the colors and fonts", 1400);
+    const counts = new Map<string, number>();
+    for (const m of (css + html).matchAll(/#[0-9a-f]{6}\b/gi)) counts.set(m[0].toLowerCase(), (counts.get(m[0].toLowerCase()) ?? 0) + 1);
+    const colors = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([c]) => c);
+    const font = /font-family\s*:\s*([^;}{]+)/i.exec(css)?.[1]?.trim().slice(0, 120);
+    const look = [colors.length ? `${colors.length === 1 ? "the color" : "the colors"} ${colors.join(", ")}` : "", font ? `the font ${font}` : ""].filter(Boolean).join(" and ");
+    if (look) yield { type: "memory_write", write: { section: "decisions", text: `${this.project.name} already uses ${look}. New parts must match.` } };
+    if (!(await this.ctx.readFile("design-spec.md"))) {
+      const spec = `# Design notes: ${this.project.name}\n\n## The current design\n\n- Colors used most: ${colors.join(", ") || "none found"}\n- Font: ${font ?? "the browser default"}\n\n## Requested changes\n\n> ${shortText(this.ctx.goal, 600)}\n\nNew parts reuse the colors and font above.\n`;
+      yield* this.write("design-spec.md", spec);
+    }
+    yield* this.say("code", look ? `Kai, the site uses ${look}. Keep to those.` : "Kai, I couldn't find fixed colors in the CSS, so keep to what's there.");
+    return { summary: "Surveyed the existing design" };
+  }
+
+  private async *change(): AsyncGenerator<AgentEvent, TaskResult, EventOutcome | undefined> {
+    yield* this.say("all", "Reading the files the request touches.");
+    const all = await this.readAll([".html", ".css", ".js"]);
+    yield { type: "usage", inputTokens: Math.round(all.length / 3.5) + 1500, outputTokens: rand(300, 700) };
+    yield* this.work("reading the code", 1600);
+    yield* this.say("all", "I can't write real code in simulated mode, so your site's files stay exactly as they were. Ollie will log the request in CHANGES.md. The checks still run on your real files.");
+    yield { type: "handoff", to: "security", what: "the site" };
+    yield {
+      type: "request_approval",
+      title: "Run the checks on your site?",
+      summary: "Simulated mode: the files are unchanged (real Claude makes the actual edits). Approve to run the security, visual and QA checks on your site.",
+    };
+    return { summary: "Logged the request" };
+  }
+
+  private async *securityNotes(attempt: number): AsyncGenerator<AgentEvent, TaskResult, EventOutcome | undefined> {
+    yield* this.say("code", attempt === 1 ? "Reviewing every HTML and script file. Assuming every input is hostile." : "Re-checking.");
+    yield* this.work("scanning for XSS and inline handlers", 2000);
+    const html = await this.readAll([".html"]);
+    const js = await this.readAll([".js"]);
+    yield { type: "usage", inputTokens: Math.round((html.length + js.length) / 3.5) + 1200, outputTokens: rand(250, 500) };
+    // On someone's existing site a missing CSP is advice, not a blocker.
+    const findings = scanForIssues(html, js)
+      .filter((f) => !f.startsWith("No Content-Security-Policy"))
+      .map(generic);
+    if (findings.length) {
+      this.notes.push(...findings.map((f) => `Security: ${f}`));
+      yield* this.say("all", `${findings.length} thing(s) worth fixing:\n${numbered(findings)}\nKai can't patch code in simulated mode, so they go in CHANGES.md.`);
+    } else {
+      yield* this.say("all", "Security review passed: no user input reaching innerHTML, no inline handlers.");
+    }
+    return { summary: "Security review done", verdict: "pass" };
+  }
+
+  private async *visualNotes(): AsyncGenerator<AgentEvent, TaskResult, EventOutcome | undefined> {
+    let look: PageLook | null = null;
+    let noLook = "The browser didn't open, so I'm checking the colors in the CSS instead.";
+    if (this.ctx.canLook) yield* this.say("code", "Opening it in a real browser: a 1280px desktop and a 390px phone.");
+    try {
+      look = await this.ctx.lookAtPage(["desktop", "phone"]);
+    } catch (err) {
+      if (this.ctx.signal.aborted) throw err;
+      if (err instanceof NoBrowserError) noLook = err.say;
+    }
+    let findings: string[];
+    if (look) {
+      const imageTokens = look.shots.reduce((n, s) => n + Math.round((s.width * s.height) / 750), 0);
+      yield { type: "usage", inputTokens: imageTokens + 1500 + this.contextTokens(), outputTokens: rand(300, 600) };
+      findings = visualFindings(look);
+    } else {
+      yield* this.say("code", noLook);
+      findings = scanForContrast(await this.readAll([".css"]));
+    }
+    findings = findings.map(generic);
+    if (findings.length) {
+      this.notes.push(...findings.map((f) => `Visual: ${f}`));
+      yield* this.say("all", `${findings.length} thing(s) I can see:\n${numbered(findings)}\nNoted for CHANGES.md.`);
+    } else {
+      yield* this.say("all", look ? "Looks right on desktop and phone." : "The text colors are readable.");
+    }
+    yield { type: "handoff", to: "qa", what: "reviewed site" };
+    return { summary: "Visual review done", verdict: "pass" };
+  }
+
+  private async *qaNotes(): AsyncGenerator<AgentEvent, TaskResult, EventOutcome | undefined> {
+    yield* this.say("code", "Running my checklist: links, labels, buttons and a 375px phone.");
+    yield* this.work("clicking through the site", 1800);
+    const html = await this.readAll([".html"]);
+    const css = await this.readAll([".css"]);
+    const js = await this.readAll([".js"]);
+    yield { type: "usage", inputTokens: Math.round((html.length + css.length + js.length) / 3.5) + 1200, outputTokens: rand(250, 500) };
+    const qa = scanForQa(html, css, js);
+    const findings = qa.findings.map(generic);
+    const passed = qa.passed;
+    if (findings.length) {
+      this.notes.push(...findings.map((f) => `QA: ${f}`));
+      yield* this.say("all", `${findings.length} issue(s):\n${numbered(findings)}\nPassed: ${passed.join(", ") || "nothing else to check"}.`);
+    } else {
+      yield* this.say("all", `QA passed: ${passed.join(", ")}.`);
+    }
+    yield { type: "handoff", to: "docs", what: "tested site" };
+    return { summary: "QA done", verdict: "pass" };
+  }
+
+  private async *changelog(): AsyncGenerator<AgentEvent, TaskResult, EventOutcome | undefined> {
+    const files = await this.ctx.listFiles();
+    if (!(await this.ctx.readFile("README.md"))) {
+      const list = files.filter((f) => f !== "design-spec.md").map((f) => `- ${f}`).join("\n");
+      yield* this.write("README.md", `# ${this.project.name}\n\nOpen index.html in a browser.\n\n## Files\n\n${list}\n`);
+    }
+    const day = new Date().toISOString().slice(0, 10);
+    const notes = this.notes.length ? `What the checks found (not fixed yet):\n\n${this.notes.map((n) => `- ${n}`).join("\n")}` : "The security, visual and QA checks found nothing to fix.";
+    const entry = `## ${day}: ${shortText(this.ctx.goal, 80)}\n\nThe boss asked: "${shortText(this.ctx.goal, 600)}"\n\nThis run used the simulated agents, so no code was changed. Run with real Claude for the actual edits.\n\n${notes}\n`;
+    const old = await this.ctx.readFile("CHANGES.md");
+    let content: string;
+    if (!old) content = `# Changes\n\n${entry}`;
+    else if (/^# .*\n/.test(old)) content = old.replace(/^(# .*\n)\n?/, `$1\n${entry}\n`);
+    else content = `${entry}\n${old}`;
+    yield* this.write("CHANGES.md", content);
+    yield* this.say("all", `CHANGES.md has the request and ${this.notes.length} note(s) from the checks.`);
+    yield { type: "request_approval", title: "Final sign-off?", summary: `Simulated mode: your site's files are unchanged. CHANGES.md logs the request and ${this.notes.length} note(s) from the checks.` };
+    return { summary: "Changelog written" };
   }
 }
 

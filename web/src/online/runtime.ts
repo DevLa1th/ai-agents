@@ -88,7 +88,7 @@ class RunLogs implements RunLogSink {
       const end = [...events].reverse().find((e) => e.type === "run_finished");
       out.push({
         runId,
-        goal: SAMPLE_RUNS[runId] ? `Example: ${start.goal}` : start.goal,
+        goal: SAMPLE_RUNS[runId] ? `Example: ${start.goal}` : start.mode === "edit" ? `Edit ${start.project ?? "project"}: ${start.goal}` : start.goal,
         startedAt: start.ts,
         endedAt: end?.ts,
         status: end && end.type === "run_finished" ? end.status : "running",

@@ -6,6 +6,34 @@ export const AGENT_IDS = ["lead", "design", "code", "security", "visual", "qa", 
 export type AgentId = (typeof AGENT_IDS)[number];
 export const WORKER_IDS = ["design", "code", "security", "visual", "qa", "docs"] as const;
 
+/** Longest project goal the boss can send (room for a full project brief). */
+export const MAX_GOAL_CHARS = 20000;
+
+/** File types agents may read and write (the workspace sandbox enforces this too). */
+export const WORKSPACE_EXTENSIONS = [".html", ".css", ".js", ".md", ".json", ".txt", ".svg"] as const;
+
+/**
+ * Limits for opening an existing project. The agents read every file into
+ * their context, so the project has to stay small; the file count leaves room
+ * in the workspace (100 files) for the docs and specs the team adds.
+ */
+export const IMPORT_LIMITS = { maxFiles: 80, maxFileBytes: 256 * 1024, maxTotalBytes: 2 * 1024 * 1024, maxSkipped: 500 } as const;
+
+/** One file of a project the boss opened. */
+export interface ImportedFile {
+  path: string;
+  content: string;
+}
+
+/** A project folder the boss opened, waiting for "Start edits". */
+export interface StagedProject {
+  name: string;
+  files: number;
+  bytes: number;
+  /** Files in the folder the team can't read (images, fonts, other types), by path. */
+  skipped: string[];
+}
+
 export type AgentStatus = "idle" | "thinking" | "working" | "talking" | "waiting" | "blocked" | "done";
 export type Sender = AgentId | "user" | "system";
 export type Recipient = AgentId | "all" | "user";
@@ -65,17 +93,23 @@ export type RunEventBody =
       model: string;
       budgetUsd: number;
       memory: Memory;
+      /** "edit": the team changes a project the boss opened, instead of building a new one. */
+      mode?: "edit";
+      /** The opened project's folder name (edit runs). */
+      project?: string;
     }
   | { type: "phase"; label: string }
   | { type: "agent_status"; agent: AgentId; status: AgentStatus; detail?: string }
   | { type: "message"; from: Sender; to: Recipient; text: string }
-  | { type: "file_written"; path: string; content: string; by: AgentId }
+  /** by "user": a file of the boss's own project, copied in when an edit run starts. */
+  | { type: "file_written"; path: string; content: string; by: AgentId | "user" }
   | { type: "screenshots"; by: AgentId; shots: ShotInfo[] }
   | { type: "memory_updated"; memory: Memory; by: Sender; summary: string }
   | { type: "usage"; agent: AgentId; inputTokens: number; outputTokens: number; costUsd: number }
   | { type: "handoff"; from: AgentId; to: AgentId; what: string }
   | { type: "approval_requested"; id: string; gate: GateKind; title: string; summary: string; from: AgentId }
-  | { type: "approval_resolved"; id: string; approved: boolean; reason?: string }
+  /** auto: approved by auto-approve, not by the boss. */
+  | { type: "approval_resolved"; id: string; approved: boolean; reason?: string; auto?: boolean }
   | { type: "run_paused"; reason: "user" | "budget" | "error"; detail?: string }
   | { type: "run_resumed" }
   | { type: "agent_paused"; agent: AgentId; paused: boolean }
@@ -121,14 +155,21 @@ export type ServerMessage =
       defaultBudgetUsd: number;
       memory: Memory;
       events: RunEvent[];
+      /** A project folder waiting for "Start edits", if any. */
+      staged: StagedProject | null;
     }
   | { kind: "event"; event: RunEvent }
+  | { kind: "staged"; staged: StagedProject | null }
   | { kind: "memory"; memory: Memory }
   | { kind: "notice"; level: "info" | "error"; message: string };
 
 /** Browser -> server. Validated by parseCommand before use. */
 export type ClientCommand =
-  | { type: "start"; goal: string; templateId?: string; budgetUsd?: number; model?: string }
+  /** edit: change the opened project (see import_project) instead of building a new one. */
+  | { type: "start"; goal: string; templateId?: string; budgetUsd?: number; model?: string; autoApprove?: boolean; edit?: boolean }
+  /** Open an existing project: the files wait on the server until the boss starts an edit run. */
+  | { type: "import_project"; name: string; files: ImportedFile[]; skipped: string[] }
+  | { type: "clear_import" }
   | { type: "pause" }
   | { type: "resume" }
   | { type: "pause_agent"; agent: AgentId }

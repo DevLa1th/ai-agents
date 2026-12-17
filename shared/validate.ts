@@ -1,4 +1,4 @@
-import { AGENT_IDS, type AgentId, type ClientCommand, type Memory } from "./types";
+import { AGENT_IDS, IMPORT_LIMITS, MAX_GOAL_CHARS, WORKSPACE_EXTENSIONS, type AgentId, type ClientCommand, type ImportedFile, type Memory } from "./types";
 
 // Hand-rolled validation for inbound WebSocket commands (keeps dependencies
 // minimal). Returns the typed command, or an error string.
@@ -9,17 +9,79 @@ const isStr = (v: unknown, max = MAX_TEXT): v is string => typeof v === "string"
 const isAgent = (v: unknown): v is AgentId => typeof v === "string" && (AGENT_IDS as readonly string[]).includes(v);
 const isBudget = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0 && v <= 1000;
 
+/** Size of a string in UTF-8 bytes (how it is stored on disk). */
+export const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;
+
+/**
+ * Why a path can't be a workspace file, or null if it can. The same rules the
+ * sandbox applies when an agent writes (server/sandbox.ts), so the page can
+ * tell the boss up front which files of their project the team can use.
+ */
+export function workspacePathError(p: string): string | null {
+  if (!p || p.length > 200 || p.includes("\0")) return "name too long or empty";
+  if (p.startsWith("/") || /^[a-zA-Z]:/.test(p)) return "absolute path";
+  if (!/^[\w\-./ ]+$/.test(p)) return "name has characters other than letters, digits, - _ . and spaces";
+  const parts = p.split("/");
+  if (parts.some((seg) => !seg || seg.startsWith("."))) return "hidden file or folder";
+  const ext = p.slice(p.lastIndexOf(".")).toLowerCase();
+  if (!(WORKSPACE_EXTENSIONS as readonly string[]).includes(ext)) return "file type the team can't read";
+  return null;
+}
+
+function parseImport(c: Record<string, unknown>): ClientCommand | string {
+  if (!isStr(c.name, 120) || !c.name.trim()) return "import_project: the project needs a name";
+  if (!Array.isArray(c.files) || c.files.length === 0) return "import_project: no files";
+  if (c.files.length > IMPORT_LIMITS.maxFiles) return `import_project: at most ${IMPORT_LIMITS.maxFiles} files`;
+  const files: ImportedFile[] = [];
+  const seen = new Set<string>();
+  let total = 0;
+  for (const f of c.files) {
+    if (!isObj(f) || typeof f.path !== "string" || typeof f.content !== "string") return "import_project: each file needs a path and text content";
+    const bad = workspacePathError(f.path);
+    if (bad) return `import_project: ${f.path.slice(0, 80)}: ${bad}`;
+    if (seen.has(f.path)) return `import_project: ${f.path} is listed twice`;
+    const bytes = utf8Bytes(f.content);
+    if (bytes > IMPORT_LIMITS.maxFileBytes) return `import_project: ${f.path} is over ${IMPORT_LIMITS.maxFileBytes / 1024} KB`;
+    total += bytes;
+    seen.add(f.path);
+    files.push({ path: f.path, content: f.content });
+  }
+  if (total > IMPORT_LIMITS.maxTotalBytes) return `import_project: the files add up to more than ${IMPORT_LIMITS.maxTotalBytes / 1024 / 1024} MB`;
+  if (!seen.has("index.html")) return "import_project: the folder needs an index.html at the top";
+  const skipped = Array.isArray(c.skipped)
+    ? c.skipped
+        .filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 200)
+        .map((x) => x.replace(/[\u0000-\u001f\u007f]/g, ""))
+        .slice(0, IMPORT_LIMITS.maxSkipped)
+    : [];
+  return { type: "import_project", name: c.name.trim(), files, skipped };
+}
+
 export function parseCommand(raw: unknown): ClientCommand | string {
   if (!isObj(raw) || typeof raw.type !== "string") return "Command must be an object with a type";
   const c = raw;
   switch (c.type) {
     case "start": {
-      if (!isStr(c.goal) || !c.goal.trim()) return "start: goal is required (max 2000 chars)";
+      if (!isStr(c.goal, MAX_GOAL_CHARS) || !c.goal.trim()) return `start: goal is required (max ${MAX_GOAL_CHARS} chars)`;
       if (c.templateId !== undefined && !isStr(c.templateId, 40)) return "start: bad templateId";
       if (c.budgetUsd !== undefined && !isBudget(c.budgetUsd)) return "start: budget must be between 0 and 1000";
       if (c.model !== undefined && !(isStr(c.model, 60) && /^claude-[a-z0-9.-]+$/.test(c.model))) return "start: bad model";
-      return { type: "start", goal: c.goal.trim(), templateId: c.templateId as string | undefined, budgetUsd: c.budgetUsd as number | undefined, model: c.model as string | undefined };
+      if (c.autoApprove !== undefined && typeof c.autoApprove !== "boolean") return "start: autoApprove must be true or false";
+      if (c.edit !== undefined && typeof c.edit !== "boolean") return "start: edit must be true or false";
+      return {
+        type: "start",
+        goal: c.goal.trim(),
+        templateId: c.templateId as string | undefined,
+        budgetUsd: c.budgetUsd as number | undefined,
+        model: c.model as string | undefined,
+        autoApprove: c.autoApprove === true || undefined,
+        edit: c.edit === true || undefined,
+      };
     }
+    case "import_project":
+      return parseImport(c);
+    case "clear_import":
+      return { type: "clear_import" };
     case "pause":
     case "resume":
     case "stop":
@@ -59,7 +121,7 @@ const HEX = /^#[0-9a-fA-F]{3,8}$/;
 /** Structural check of a Memory object (user-edited JSON goes through this). */
 export function checkMemory(m: unknown): string | null {
   if (!isObj(m)) return "memory must be an object";
-  if (!isObj(m.project) || !isStr(m.project.name, 200) || !isStr(m.project.goal)) return "project.name and project.goal must be strings";
+  if (!isObj(m.project) || !isStr(m.project.name, 200) || !isStr(m.project.goal, MAX_GOAL_CHARS)) return "project.name and project.goal must be strings";
   const b = m.brand;
   if (!isObj(b) || !isObj(b.palette)) return "brand.palette is required";
   for (const k of ["bg", "surface", "text", "muted", "accent", "accent2"]) {

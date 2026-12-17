@@ -1,5 +1,5 @@
 import { AGENTS, agentName } from "@shared/agents";
-import type { AgentId, AgentStatus, BrainKind, GateKind, Memory, Recipient, RunEvent, RunStatus, Sender, ShotInfo } from "@shared/types";
+import type { AgentId, AgentStatus, BrainKind, GateKind, ImportedFile, Memory, Recipient, RunEvent, RunStatus, Sender, ShotInfo } from "@shared/types";
 import { AGENT_IDS } from "@shared/types";
 
 // The whole UI is derived from the event stream through this reducer, so a
@@ -30,7 +30,8 @@ export interface ChatMsg {
 
 export interface FileState {
   content: string;
-  by: AgentId;
+  /** "user": the boss's own file, as opened (edit runs). */
+  by: AgentId | "user";
   ts: number;
   versions: number;
 }
@@ -48,6 +49,8 @@ export interface UiState {
     pauseDetail?: string;
     budgetUsd: number;
     phase: string;
+    /** Edit runs: the name of the project the boss opened. */
+    project?: string;
   } | null;
   agents: Record<AgentId, AgentState>;
   messages: ChatMsg[];
@@ -75,7 +78,9 @@ export function initialState(memory: Memory | null = null): UiState {
 export type Action =
   | { type: "reset"; memory: Memory | null }
   | { type: "events"; events: RunEvent[] }
-  | { type: "memory"; memory: Memory };
+  | { type: "memory"; memory: Memory }
+  /** The boss opened a project folder: show its files (as theirs) until the edit run starts. No files: closed it again. */
+  | { type: "opened"; files: ImportedFile[] };
 
 export function reducer(state: UiState, action: Action): UiState {
   switch (action.type) {
@@ -83,6 +88,11 @@ export function reducer(state: UiState, action: Action): UiState {
       return initialState(action.memory);
     case "memory":
       return { ...state, memory: action.memory };
+    case "opened": {
+      const ts = Date.now();
+      const files = Object.fromEntries(action.files.map((f) => [f.path, { content: f.content, by: "user" as const, ts, versions: 1 }]));
+      return { ...initialState(state.memory), files, lastFile: action.files.length ? "index.html" : initialState(state.memory).lastFile };
+    }
     case "events": {
       let s = state;
       for (const e of action.events) s = applyEvent(s, e);
@@ -105,7 +115,7 @@ export function applyEvent(s: UiState, e: RunEvent): UiState {
     case "run_started":
       return {
         ...initialState(e.memory),
-        run: { runId: e.runId, goal: e.goal, brain: e.brain, model: e.model, startedAt: e.ts, status: "running", budgetUsd: e.budgetUsd, phase: "Starting" },
+        run: { runId: e.runId, goal: e.goal, brain: e.brain, model: e.model, startedAt: e.ts, status: "running", budgetUsd: e.budgetUsd, phase: "Starting", project: e.mode === "edit" ? (e.project ?? "project") : undefined },
       };
     case "phase":
       return { ...s, run: s.run && { ...s.run, phase: e.label }, messages: sys(s, e, e.label, "phase") };
@@ -157,7 +167,11 @@ export function applyEvent(s: UiState, e: RunEvent): UiState {
       return {
         ...s,
         approval: s.approval?.id === e.id ? null : s.approval,
-        messages: sys(s, e, e.approved ? "You approved." : `You rejected${e.reason ? `: "${e.reason}"` : "."}`),
+        messages: sys(
+          s,
+          e,
+          e.auto ? `Auto-approved${s.approval?.id === e.id ? `: ${s.approval.title}` : "."}` : e.approved ? "You approved." : `You rejected${e.reason ? `: "${e.reason}"` : "."}`,
+        ),
       };
     case "run_paused":
       return {
@@ -185,7 +199,7 @@ export function applyEvent(s: UiState, e: RunEvent): UiState {
         agents,
         approval: null,
         run: s.run && { ...s.run, status: e.status, endedAt: e.ts, phase: e.status === "completed" ? "Shipped" : s.run.phase },
-        messages: sys(s, e, e.status === "completed" ? "Run complete. Project shipped." : e.status === "stopped" ? "Run stopped." : `Run failed: ${e.summary ?? ""}`, e.status === "failed" ? "error" : "phase"),
+        messages: sys(s, e, e.status === "completed" ? (s.run?.project ? "Run complete. Changes shipped." : "Run complete. Project shipped.") : e.status === "stopped" ? "Run stopped." : `Run failed: ${e.summary ?? ""}`, e.status === "failed" ? "error" : "phase"),
       };
     }
   }

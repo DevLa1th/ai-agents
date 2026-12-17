@@ -537,7 +537,8 @@ export default function Office3D({ state, now, speed = 1, reducedMotion, onSelec
       const lf = s.lastFile ? s.files[s.lastFile] : undefined;
       const fileKey = fileKeyOf(s);
       if (fileKey && fileKey !== seen.fileKey) {
-        if (lf && recent(lf.ts)) {
+        // The boss's own files (opened for an edit run) arrive without an agent writing them.
+        if (lf && recent(lf.ts) && lf.by !== "user") {
           const color = AGENTS[lf.by].color;
           fx.comet(headOf(lf.by), displayPoint, color, () => studio.flashDisplay(color), 0.4);
         }

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 // A small set of line icons, drawn on a 16px grid to match the ruled look.
 
-export type IconName = "pause" | "play" | "stop" | "message" | "replay" | "expand" | "collapse" | "recenter" | "camera" | "send" | "download";
+export type IconName = "pause" | "play" | "stop" | "message" | "replay" | "expand" | "collapse" | "recenter" | "camera" | "send" | "download" | "folder";
 
 const PATHS: Record<IconName, ReactNode> = {
   pause: <path d="M5.5 3.5v9M10.5 3.5v9" />,
@@ -31,6 +31,7 @@ const PATHS: Record<IconName, ReactNode> = {
   ),
   send: <path d="M2.5 8h9M8.5 4.5L12 8l-3.5 3.5" />,
   download: <path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M2.5 13.5h11" />,
+  folder: <path d="M2.5 4h4l1.4 1.5h5.6v7h-11z" />,
 };
 
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {

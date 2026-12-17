@@ -61,17 +61,30 @@ export class NoBrowserError extends Error {
 }
 
 /** Opens the site in the workspace and measures it. */
+export interface LookOptions {
+  signal?: AbortSignal;
+  /**
+   * Files of the boss's project that weren't copied (edit runs). The page is
+   * shown with a grey stand-in for each image, and none is reported missing.
+   */
+  standIns?: string[];
+}
+
 export interface Camera {
-  look(runId: string, devices: Device[], signal?: AbortSignal): Promise<PageLook>;
+  look(runId: string, devices: Device[], opts?: LookOptions): Promise<PageLook>;
   /** False when this camera never has a browser (the online version): look() always throws NoBrowserError. */
   readonly canLook?: boolean;
 }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-/** The measurements as text, for a model looking at the screenshots. */
-export function describeLook(look: PageLook): string {
-  const out = [`Opened index.html in ${look.browser} (headless). The screenshots follow these measurements, screen by screen from the top of the page.`];
+/** The measurements as text, for a model looking at the screenshots (or, with withShots false, for one that only gets the numbers). */
+export function describeLook(look: PageLook, withShots = true): string {
+  const out = [
+    withShots
+      ? `Opened index.html in ${look.browser} (headless). The screenshots follow these measurements, screen by screen from the top of the page.`
+      : `Opened index.html in ${look.browser} (headless) and measured it. Anything listed below as a problem is real and should be fixed.`,
+  ];
   for (const d of look.devices) {
     const label = VIEWPORTS[d.device].label;
     const skipped = d.shown.length < d.screens ? `; showing screens ${d.shown.join(", ")} (the middle is skipped)` : "";

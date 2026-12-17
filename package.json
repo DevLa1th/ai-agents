@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "dry-run:claude": "node scripts/claude-dry-run.mjs",
     "build:online": "vite build --mode online",
-    "preview:online": "vite preview --mode online --port 4173"
+    "preview:online": "vite preview --mode online --port 4173",
+    "prompts": "tsx scripts/print-prompts.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.133.0",

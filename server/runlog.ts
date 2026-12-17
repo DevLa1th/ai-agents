@@ -62,7 +62,7 @@ export class RunLogStore {
       const cost = events.reduce((s, e) => (e.type === "usage" ? s + e.costUsd : s), 0);
       out.push({
         runId: start.runId,
-        goal: start.goal,
+        goal: start.mode === "edit" ? `Edit ${start.project ?? "project"}: ${start.goal}` : start.goal,
         startedAt: start.ts,
         endedAt: end?.ts,
         status: end && end.type === "run_finished" ? end.status : "interrupted",

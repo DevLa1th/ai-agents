@@ -4,20 +4,51 @@ import type { Effort } from "../config";
 import type { MemoryWrite } from "../memory";
 import { describeLook, VIEWPORTS, type Device } from "../look";
 import { systemPrompt, taskPrompt } from "./prompts";
-import type { AgentEvent, Brain, BrainContext, EventOutcome, TaskResult, ThinkGenerator } from "./types";
+import type { AgentEvent, Brain, BrainContext, EventOutcome, Task, TaskResult, ThinkGenerator } from "./types";
 
 // Real agents backed by the Claude API. Same Brain interface as the simulated
 // one, so the orchestrator and UI don't change. Uses a manual tool-use loop so
 // each tool call becomes a visible event (and file writes go through the
 // sandbox in the orchestrator).
 
-const MAX_TURNS = 16;
-// Room for a whole file plus the model's thinking; streamed, so long turns can't time out.
-const MAX_TOKENS = 32000;
+// A build writes several files one per reply and checks the page, so allow room.
+export const MAX_TURNS = 40;
+// Room for a large file plus the model's thinking; streamed, so long turns can't time out.
+export const MAX_TOKENS = 64000;
+// Times a task may recover from a reply that hit MAX_TOKENS before it gives up.
+const MAX_CUTOFF_RETRIES = 2;
 const RECIPIENTS = [...AGENT_IDS, "all", "user"];
+
+// How hard the model thinks on each task (unless CLAUDE_EFFORT overrides it).
+// Making things gets "high"; short chat and bookkeeping get "low".
+export const TASK_EFFORT: Record<Task["kind"], Effort> = {
+  kickoff: "low",
+  triage: "low",
+  wrapup: "low",
+  comment: "medium",
+  followup: "medium",
+  survey: "medium",
+  design: "high",
+  build: "high",
+  edit: "high",
+  polish: "high",
+  fix: "high",
+  visual_fix: "high",
+  qa_fix: "high",
+  revise: "high",
+  review: "high",
+  visual_review: "high",
+  test: "high",
+  docs: "high",
+};
+
+/** In an edit run Ada reads the boss's code to split the request into changes, so she thinks harder. */
+export function taskEffort(ctx: Pick<BrainContext, "task" | "project">): Effort {
+  return ctx.project && ctx.task.kind === "kickoff" ? "medium" : TASK_EFFORT[ctx.task.kind];
+}
 const HEX = { type: "string", pattern: "^#[0-9a-fA-F]{6}$" };
 
-const TOOLS: Record<string, Anthropic.Tool> = {
+export const TOOLS: Record<string, Anthropic.Tool> = {
   send_message: {
     name: "send_message",
     description: "Say something to a teammate, everyone, or the boss. Shown as a speech bubble and in the team chat.",
@@ -56,7 +87,7 @@ const TOOLS: Record<string, Anthropic.Tool> = {
   },
   write_memory: {
     name: "write_memory",
-    description: 'Add a note to shared memory. "stack" takes a comma-separated list; "project" takes "name: goal".',
+    description: 'Add a note to shared memory. "stack" takes a comma-separated list; "project" takes the project name.',
     input_schema: {
       type: "object",
       properties: {
@@ -103,6 +134,12 @@ const TOOLS: Record<string, Anthropic.Tool> = {
       properties: { device: { type: "string", enum: ["both", "desktop", "phone"], description: 'Default "both".' } },
     },
   },
+  check_page: {
+    name: "check_page",
+    description:
+      "Load index.html in a real headless browser at desktop (1280px) and phone (390px) widths and report what a browser measured: JavaScript errors, sideways scrolling, low-contrast text, text under 12px, and missing files or images. Text only, no screenshots. Run it after you write or change files, and fix whatever it reports.",
+    input_schema: { type: "object", properties: {} },
+  },
   request_approval: {
     name: "request_approval",
     description: "Ask the boss to approve your work. Shown as an approval card after you finish the task.",
@@ -135,13 +172,13 @@ const TOOLS: Record<string, Anthropic.Tool> = {
 };
 
 const COMMON = ["send_message", "read_file", "list_files", "read_memory", "write_memory", "handoff", "finish_task"];
-const AGENT_TOOLS: Record<AgentId, string[]> = {
+export const AGENT_TOOLS: Record<AgentId, string[]> = {
   lead: COMMON,
-  design: [...COMMON, "write_file", "update_brand", "request_approval"],
-  code: [...COMMON, "write_file", "update_brand", "request_approval"],
+  design: [...COMMON, "write_file", "update_brand", "check_page", "request_approval"],
+  code: [...COMMON, "write_file", "update_brand", "check_page", "request_approval"],
   security: COMMON,
   visual: [...COMMON, "look_at_page"],
-  qa: COMMON,
+  qa: [...COMMON, "check_page"],
   docs: [...COMMON, "write_file", "request_approval"],
 };
 
@@ -172,8 +209,10 @@ export class ClaudeBrain implements Brain {
     // nothing runs if the turn was cut off (see the stop_reason checks below).
     const tools = AGENT_TOOLS[ctx.agent].map((n) => ({ ...TOOLS[n], eager_input_streaming: true }));
     const messages: Anthropic.MessageParam[] = [{ role: "user", content: await taskPrompt(ctx) }];
+    const effort = this.effort ?? taskEffort(ctx);
     let result: TaskResult | undefined;
     let nudged = false;
+    let cutoffs = 0;
 
     yield { type: "status", status: "thinking" };
     for (let turn = 0; turn < MAX_TURNS && !result; turn++) {
@@ -184,12 +223,12 @@ export class ClaudeBrain implements Brain {
             {
               model: this.model,
               max_tokens: MAX_TOKENS,
-              system: systemPrompt(ctx.agent),
+              system: systemPrompt(ctx.agent, ctx.project),
               tools,
               messages,
               // Each turn re-sends the same prompt plus a little more: cache it.
               cache_control: { type: "ephemeral" },
-              ...(this.effort ? { output_config: { effort: this.effort } } : {}),
+              output_config: { effort },
             },
             { signal: ctx.signal },
           )
@@ -210,8 +249,20 @@ export class ClaudeBrain implements Brain {
       };
 
       if (response.stop_reason === "refusal") throw new Error("The model declined this request.");
-      // A tool input cut off at max_tokens may parse as a valid partial object: don't run it.
-      if (response.stop_reason === "max_tokens") throw new Error("The response was cut off (max_tokens). Try again or simplify the task.");
+      if (response.stop_reason === "max_tokens") {
+        // A tool input cut off mid-file may still parse as a valid (truncated)
+        // object, so nothing in this reply runs. The reply is dropped rather than
+        // kept, so the history stays exactly as the model saw it, and the agent
+        // is asked to try again in smaller pieces.
+        if (++cutoffs > MAX_CUTOFF_RETRIES) throw new Error("Replies kept getting cut off (max_tokens) even in smaller pieces.");
+        yield { type: "status", status: "working", detail: "reply was too long, retrying in smaller pieces" };
+        messages.push({
+          role: "user",
+          content: `Your last reply was cut off because it was too long, so none of it was applied (no files were written). Try again with less in one reply: write one file per reply, and if a single file is very large, split it into several smaller files (for example script.js plus cart.js, each linked from index.html).`,
+        });
+        turn--;
+        continue;
+      }
 
       messages.push({ role: "assistant", content: response.content });
       const thoughts = response.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text.trim()).filter(Boolean);
@@ -229,15 +280,20 @@ export class ClaudeBrain implements Brain {
       }
 
       // All results go back in a single user message.
-      const results: Anthropic.ToolResultBlockParam[] = [];
+      const results: Array<Anthropic.ToolResultBlockParam | Anthropic.TextBlockParam> = [];
       for (const tu of toolUses) {
         const out: ToolOutput = yield* this.runTool(ctx, tu.name, (tu.input ?? {}) as Input);
         results.push({ type: "tool_result", tool_use_id: tu.id, content: out.content, ...(out.isError ? { is_error: true } : {}) });
         if (out.done) result = out.done;
       }
+      const left = MAX_TURNS - turn - 1;
+      if (!result && left === 4) results.push({ type: "text", text: `You have ${left} replies left for this task. Finish the most important remaining work, then call finish_task.` });
       messages.push({ role: "user", content: results });
     }
-    return result ?? { summary: "Stopped after reaching the turn limit" };
+    // Running out of turns means the work is probably half done: say so instead
+    // of letting the next agent pick up an unfinished site.
+    if (!result) throw new Error(`Ran out of turns (${MAX_TURNS}) before finishing the task.`);
+    return result;
   }
 
   private async *runTool(ctx: BrainContext, name: string, input: Input): AsyncGenerator<AgentEvent, ToolOutput, EventOutcome | undefined> {
@@ -274,8 +330,8 @@ export class ClaudeBrain implements Brain {
         let write: MemoryWrite;
         if (section === "stack") write = { section, items: text.split(",").map((s) => s.trim()) };
         else if (section === "project") {
-          const [nm, ...rest] = text.split(":");
-          write = { section, name: nm.trim(), goal: rest.join(":").trim() || undefined };
+          // Only the name: the goal stays in the boss's own words (set by the orchestrator).
+          write = { section, name: text.split(":")[0].trim() };
         } else if (section === "decisions" || section === "lessons" || section === "preferences") write = { section, text };
         else return bad("Unknown memory section.");
         const outcome = yield { type: "memory_write", write };
@@ -319,6 +375,15 @@ export class ClaudeBrain implements Brain {
           content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: s.jpeg.toString("base64") } });
         }
         return { content };
+      }
+      case "check_page": {
+        let look;
+        try {
+          look = await ctx.lookAtPage(["desktop", "phone"]);
+        } catch (err) {
+          return bad(`Couldn't open the page: ${err instanceof Error ? err.message : String(err)}. Check the files with read_file instead.`);
+        }
+        return { content: describeLook(look, false) };
       }
       case "request_approval": {
         const title = str(input.title);

@@ -1,5 +1,5 @@
 import { AGENTS } from "../shared/agents";
-import type { AgentId, AgentStatus, GateKind, RunEvent, RunEventBody, RunStatus } from "../shared/types";
+import type { AgentId, AgentStatus, GateKind, ImportedFile, RunEvent, RunEventBody, RunStatus } from "../shared/types";
 import type { AgentEvent, Brain, BrainContext, ChatLine, EventOutcome, Task, TaskResult } from "./brains/types";
 import { costUsd, type ModelPrice } from "./cost";
 import type { MemoryStore } from "./memory";
@@ -35,6 +35,10 @@ export interface OrchestratorOptions {
   memory: MemoryStore;
   pricing: Record<string, ModelPrice>;
   budgetUsd: number;
+  /** Approve every gate automatically, so the team works start to finish without waiting. */
+  autoApprove?: boolean;
+  /** An edit run: the boss's own project, copied into the workspace when the run starts. */
+  edit?: { name: string; files: ImportedFile[]; skipped: string[] };
   onEvent: (e: RunEvent) => void;
 }
 
@@ -201,7 +205,15 @@ export class Orchestrator {
   // ---------------- the pipeline ----------------
 
   async run() {
-    const { brain } = this.o;
+    const { brain, edit } = this.o;
+    try {
+      // A new goal starts with clean project notes, and so does a project the
+      // boss opened (lessons and preferences stay).
+      if (edit) await this.o.memory.openProject(edit.name, this.o.goal);
+      else await this.o.memory.startProject(this.o.goal);
+    } catch {
+      // Couldn't save the notes file: carry on with what's in memory.
+    }
     this.emit({
       type: "run_started",
       runId: this.o.runId,
@@ -211,88 +223,22 @@ export class Orchestrator {
       model: brain.model,
       budgetUsd: this.budgetUsd,
       memory: this.o.memory.get(),
+      ...(edit ? { mode: "edit" as const, project: edit.name } : {}),
     });
     for (const id of Object.keys(AGENTS) as AgentId[]) this.setStatus(id, "idle");
 
     try {
       await this.o.workspace.clear();
-
-      this.phase("Kickoff");
-      await this.runTask("lead", { kind: "kickoff" });
-      await this.processComments();
-
-      this.phase("Design");
-      let feedback: string | undefined;
-      for (let round = 1; ; round++) {
-        await this.runTask("design", { kind: "design", attempt: round, feedback });
-        const d = await this.approval("design", "design");
-        if (d.approved || round >= MAX_GATE_ROUNDS) break;
-        feedback = d.reason ?? "Try a different direction.";
+      if (edit) {
+        await this.copyProject(edit.files);
+        await this.editPipeline();
+      } else {
+        await this.buildPipeline();
       }
-
-      this.phase("Build");
-      await this.runTask("code", { kind: "build" });
-      for (let round = 1; ; round++) {
-        const d = await this.approval("code_ready", "code");
-        if (d.approved || round >= MAX_GATE_ROUNDS) break;
-        await this.runTask("code", { kind: "revise", feedback: d.reason ?? "Please take another pass.", gate: "code_ready" });
-      }
-
-      this.phase("Security review");
-      for (let round = 1; ; round++) {
-        const res = await this.runTask("security", { kind: "review", attempt: round });
-        if (res.verdict !== "fail" || round >= MAX_SECURITY_ROUNDS) break;
-        this.setStatus("code", "blocked", `blocked by ${AGENTS.security.name}`);
-        this.phase("Security fixes");
-        await this.runTask("code", { kind: "fix", findings: res.findings ?? [] });
-        this.setStatus("security", "idle");
-        this.phase("Security review");
-      }
-      await this.processComments();
-
-      this.phase("Polish");
-      await this.runTask("code", { kind: "polish" });
-      await this.processComments();
-
-      this.phase("Visual review");
-      for (let round = 1; ; round++) {
-        const res = await this.runTask("visual", { kind: "visual_review", attempt: round });
-        if (res.verdict !== "fail" || round >= MAX_VISUAL_ROUNDS) break;
-        this.setStatus("code", "blocked", `fixes from ${AGENTS.visual.name}`);
-        this.phase("Visual fixes");
-        await this.runTask("code", { kind: "visual_fix", findings: res.findings ?? [] });
-        this.setStatus("visual", "idle");
-        this.phase("Visual review");
-      }
-      await this.processComments();
-
-      this.phase("QA testing");
-      for (let round = 1; ; round++) {
-        const res = await this.runTask("qa", { kind: "test", attempt: round });
-        if (res.verdict !== "fail" || round >= MAX_QA_ROUNDS) break;
-        this.setStatus("code", "blocked", `bugs from ${AGENTS.qa.name}`);
-        this.phase("QA fixes");
-        await this.runTask("code", { kind: "qa_fix", findings: res.findings ?? [] });
-        this.setStatus("qa", "idle");
-        this.phase("QA testing");
-      }
-      await this.processComments();
-
-      this.phase("Docs");
-      await this.runTask("docs", { kind: "docs" });
-      for (let round = 1; ; round++) {
-        const d = await this.approval("final", "docs");
-        if (d.approved || round >= MAX_GATE_ROUNDS) break;
-        const reason = d.reason ?? "Please take another pass.";
-        this.phase("Revisions");
-        await this.runTask("code", { kind: "revise", feedback: reason, gate: "final" });
-        await this.runTask("docs", { kind: "docs", feedback: reason });
-      }
-
       this.phase("Shipped");
       await this.runTask("lead", { kind: "wrapup" });
       for (const id of Object.keys(AGENTS) as AgentId[]) this.setStatus(id, "done");
-      this.finish("completed", "Project shipped");
+      this.finish("completed", edit ? "Changes shipped" : "Project shipped");
     } catch (err) {
       if (err instanceof StopError) {
         for (const id of Object.keys(AGENTS) as AgentId[]) this.setStatus(id, "idle");
@@ -302,6 +248,135 @@ export class Orchestrator {
         this.emit({ type: "error", message });
         this.finish("failed", message);
       }
+    }
+  }
+
+  /** A new project: design (with a mockup the boss approves), build, reviews, docs. */
+  private async buildPipeline() {
+    this.phase("Kickoff");
+    await this.runTask("lead", { kind: "kickoff" });
+    await this.processComments();
+
+    this.phase("Design");
+    let feedback: string | undefined;
+    for (let round = 1; ; round++) {
+      await this.runTask("design", { kind: "design", attempt: round, feedback });
+      const d = await this.approval("design", "design");
+      if (d.approved || round >= MAX_GATE_ROUNDS) break;
+      feedback = d.reason ?? "Try a different direction.";
+    }
+
+    this.phase("Build");
+    await this.runTask("code", { kind: "build" });
+    await this.codeGate();
+    await this.securityLoop();
+
+    this.phase("Polish");
+    await this.runTask("code", { kind: "polish" });
+    await this.processComments();
+
+    await this.visualLoop();
+    await this.qaLoop();
+    await this.docsAndSignoff();
+  }
+
+  /**
+   * The boss's own project: no mockup, no redesign and no polish pass, since
+   * each of those rewrites or restyles the site. Mira records how it looks,
+   * Kai makes only the requested changes, and the same reviews check them.
+   */
+  private async editPipeline() {
+    this.phase("Kickoff");
+    await this.runTask("lead", { kind: "kickoff" });
+    await this.processComments();
+
+    this.phase("Design survey");
+    await this.runTask("design", { kind: "survey" });
+    await this.processComments();
+
+    this.phase("Changes");
+    await this.runTask("code", { kind: "edit" });
+    await this.codeGate();
+    await this.securityLoop();
+    await this.visualLoop();
+    await this.qaLoop();
+    await this.docsAndSignoff();
+  }
+
+  /** Copy the boss's files into the workspace; they show up as written by the boss. */
+  private async copyProject(files: ImportedFile[]) {
+    this.phase("Opening the project");
+    for (const f of files) {
+      this.checkStopped();
+      try {
+        const path = await this.o.workspace.write(f.path, f.content);
+        this.emit({ type: "file_written", path, content: f.content, by: "user" });
+      } catch (err) {
+        this.emit({ type: "error", message: `Couldn't copy ${f.path}: ${err instanceof Error ? err.message : String(err)}` });
+      }
+    }
+  }
+
+  private async codeGate() {
+    for (let round = 1; ; round++) {
+      const d = await this.approval("code_ready", "code");
+      if (d.approved || round >= MAX_GATE_ROUNDS) break;
+      await this.runTask("code", { kind: "revise", feedback: d.reason ?? "Please take another pass.", gate: "code_ready" });
+    }
+  }
+
+  private async securityLoop() {
+    this.phase("Security review");
+    for (let round = 1; ; round++) {
+      const res = await this.runTask("security", { kind: "review", attempt: round });
+      if (res.verdict !== "fail" || round >= MAX_SECURITY_ROUNDS) break;
+      this.setStatus("code", "blocked", `blocked by ${AGENTS.security.name}`);
+      this.phase("Security fixes");
+      await this.runTask("code", { kind: "fix", findings: res.findings ?? [] });
+      this.setStatus("security", "idle");
+      this.phase("Security review");
+    }
+    await this.processComments();
+  }
+
+  private async visualLoop() {
+    this.phase("Visual review");
+    for (let round = 1; ; round++) {
+      const res = await this.runTask("visual", { kind: "visual_review", attempt: round });
+      if (res.verdict !== "fail" || round >= MAX_VISUAL_ROUNDS) break;
+      this.setStatus("code", "blocked", `fixes from ${AGENTS.visual.name}`);
+      this.phase("Visual fixes");
+      await this.runTask("code", { kind: "visual_fix", findings: res.findings ?? [] });
+      this.setStatus("visual", "idle");
+      this.phase("Visual review");
+    }
+    await this.processComments();
+  }
+
+  private async qaLoop() {
+    this.phase("QA testing");
+    for (let round = 1; ; round++) {
+      const res = await this.runTask("qa", { kind: "test", attempt: round });
+      if (res.verdict !== "fail" || round >= MAX_QA_ROUNDS) break;
+      this.setStatus("code", "blocked", `bugs from ${AGENTS.qa.name}`);
+      this.phase("QA fixes");
+      await this.runTask("code", { kind: "qa_fix", findings: res.findings ?? [] });
+      this.setStatus("qa", "idle");
+      this.phase("QA testing");
+    }
+    await this.processComments();
+  }
+
+  private async docsAndSignoff() {
+    this.phase("Docs");
+    await this.runTask("docs", { kind: "docs" });
+    for (let round = 1; ; round++) {
+      const d = await this.approval("final", "docs");
+      if (d.approved || round >= MAX_GATE_ROUNDS) break;
+      const reason = d.reason ?? "Please take another pass.";
+      this.phase("Revisions");
+      await this.runTask("code", { kind: "revise", feedback: reason, gate: "final" });
+      await this.runTask("docs", { kind: "docs", feedback: reason });
     }
   }
 
@@ -318,11 +393,19 @@ export class Orchestrator {
 
   /** Show an approval card and wait. Boss comments are handled while waiting. */
   private async approval(gate: GateKind, from: AgentId): Promise<Decision> {
-    const text = this.approvalText ?? { title: defaultGateTitle(gate), summary: "" };
+    const text = this.approvalText ?? { title: defaultGateTitle(gate, !!this.o.edit), summary: "" };
     this.approvalText = null;
     const id = `ap_${this.seq + 1}`;
     this.pendingGate = { id };
     this.emit({ type: "approval_requested", id, gate, title: text.title, summary: text.summary, from });
+    if (this.o.autoApprove) {
+      this.pendingGate = null;
+      this.emit({ type: "approval_resolved", id, approved: true, auto: true });
+      this.setStatus(from, "idle");
+      // Comments sent while the agent was working are still handled.
+      await this.processComments();
+      return { approved: true };
+    }
     this.setStatus(from, "waiting", "waiting for the boss");
     let decision: Decision | undefined;
     for (;;) {
@@ -394,6 +477,7 @@ export class Orchestrator {
     const ctx: BrainContext = {
       runId: this.o.runId,
       goal: this.o.goal,
+      project: this.o.edit && { name: this.o.edit.name, skipped: this.o.edit.skipped },
       templateId: this.o.templateId,
       agent,
       task,
@@ -429,7 +513,7 @@ export class Orchestrator {
   /** Screenshot the site for an agent, and show the boss what they saw. */
   private async lookAtPage(agent: AgentId, devices: Device[]): Promise<PageLook> {
     this.setStatus(agent, "working", `opening the page on ${devices.join(" and ")}`);
-    const look = await this.o.camera.look(this.o.runId, devices, this.abort.signal);
+    const look = await this.o.camera.look(this.o.runId, devices, { signal: this.abort.signal, standIns: this.o.edit?.skipped });
     this.checkStopped();
     this.emit({ type: "screenshots", by: agent, shots: look.shots.map(({ jpeg: _, ...info }) => info) });
     return look;
@@ -491,6 +575,8 @@ export class Orchestrator {
 
 const usd = (n: number) => `$${n < 0.01 ? n.toFixed(4) : n.toFixed(2)}`;
 
-function defaultGateTitle(gate: GateKind): string {
-  return gate === "design" ? "Approve the design direction?" : gate === "code_ready" ? "Send the build to security review?" : "Final sign-off: ship it?";
+function defaultGateTitle(gate: GateKind, edit: boolean): string {
+  if (gate === "design") return "Approve the design direction?";
+  if (gate === "code_ready") return edit ? "Send the changes to security review?" : "Send the build to security review?";
+  return "Final sign-off: ship it?";
 }

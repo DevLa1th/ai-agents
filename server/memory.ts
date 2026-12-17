@@ -1,5 +1,5 @@
 import { checkMemory } from "../shared/validate";
-import type { Memory, Note, Palette, Sender } from "../shared/types";
+import { MAX_GOAL_CHARS, type Memory, type Note, type Palette, type Sender } from "../shared/types";
 
 export type MemoryWrite =
   | { section: "decisions" | "lessons" | "preferences"; text: string }
@@ -68,6 +68,40 @@ export class MemoryStore {
     await this.save();
   }
 
+  /**
+   * Called when a run starts. Each run builds from an empty workspace, so a new
+   * goal means a new project: the last project's name, brand, stack and
+   * decisions are cleared (otherwise an old palette or "Shipped X" note leaks
+   * into the new site). What the team learned (lessons) and the boss's
+   * preferences carry over. The same goal again keeps everything.
+   * Returns true when the notes were cleared.
+   */
+  async startProject(goal: string): Promise<boolean> {
+    const g = goal.trim().slice(0, MAX_GOAL_CHARS);
+    if (this.memory.project.goal.trim() === g) return false;
+    const fresh = defaultMemory();
+    this.memory = { ...fresh, project: { name: "", goal: g }, lessons: this.memory.lessons, preferences: this.memory.preferences };
+    await this.save();
+    return true;
+  }
+
+  /**
+   * Called when an edit run starts on a project the boss opened. It's a
+   * different project from whatever the notes describe, so its name, brand,
+   * stack and decisions start clean (Mira records the site's real look);
+   * lessons and the boss's preferences carry over.
+   */
+  async openProject(name: string, goal: string): Promise<void> {
+    const fresh = defaultMemory();
+    this.memory = {
+      ...fresh,
+      project: { name: name.slice(0, 200), goal: goal.trim().slice(0, MAX_GOAL_CHARS) },
+      lessons: this.memory.lessons,
+      preferences: this.memory.preferences,
+    };
+    await this.save();
+  }
+
   /** Apply an agent's write. Returns a one-line summary for the UI. */
   async apply(w: MemoryWrite, by: Sender): Promise<string> {
     const next = structuredClone(this.memory);
@@ -91,7 +125,7 @@ export class MemoryStore {
         break;
       case "project":
         if (w.name !== undefined) next.project.name = w.name.slice(0, 200);
-        if (w.goal !== undefined) next.project.goal = w.goal.slice(0, 2000);
+        if (w.goal !== undefined) next.project.goal = w.goal.slice(0, MAX_GOAL_CHARS);
         summary = `project: ${next.project.name}`;
         break;
       case "brand": {

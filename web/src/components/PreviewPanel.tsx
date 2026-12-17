@@ -57,7 +57,7 @@ export const PreviewPanel = memo(function PreviewPanel({ files, lastFile, onDown
         </div>
         {html && (
           <span className="muted small">
-            index.html v{html.versions} by {AGENTS[html.by].name}
+            index.html v{html.versions} by {html.by === "user" ? "you" : AGENTS[html.by].name}
           </span>
         )}
         {names.length > 0 && (
@@ -101,7 +101,11 @@ export const PreviewPanel = memo(function PreviewPanel({ files, lastFile, onDown
                       setFollow(false);
                     }}
                   >
-                    <i className="dot" style={{ background: AGENTS[f.by].color }} title={`Last written by ${AGENTS[f.by].name}`} />
+                    <i
+                      className="dot"
+                      style={{ background: f.by === "user" ? "var(--muted)" : AGENTS[f.by].color }}
+                      title={f.by === "user" ? "Your file, unchanged" : `Last written by ${AGENTS[f.by].name}`}
+                    />
                     {n}
                     <span className="muted small">v{f.versions}</span>
                   </button>
