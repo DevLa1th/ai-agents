@@ -26,10 +26,16 @@ ENV NODE_ENV=production \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
-# Chromium and its system libraries, for the agents' page camera (check_page / look_at_page).
+# Debian security updates, then Chromium and its system libraries for the agents' page camera
+# (check_page / look_at_page). npm and corepack are removed afterwards: the app never needs them
+# at run time, and the image scan flagged a vulnerable tar inside npm.
 # /state holds runs, team memory and the agents' workspace; it is the only writable folder.
-RUN npx playwright install --with-deps --only-shell chromium \
- && rm -rf /var/lib/apt/lists/* /root/.npm \
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && npx playwright install --with-deps --only-shell chromium \
+ && rm -rf /var/lib/apt/lists/* /root/.npm /root/.cache \
+    /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
+    /usr/local/lib/node_modules/corepack /usr/local/bin/corepack \
  && mkdir -p /state && chown node:node /state
 COPY package.json ./
 COPY server ./server
