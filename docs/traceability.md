@@ -42,22 +42,22 @@ Each condition is tested one step past its threshold in [`tests/quality-gate.tes
 | Dependency review | a pull request that adds a vulnerable dependency | – | [PR #7 checks][pr7-checks] |
 | Conventional PR title | a title not in Conventional Commits form | – | [PR #7 checks][pr7-checks] |
 
-## 4. First analysis of `main` (overall code, release v0.1.0)
+## 4. Analyses of `main` (overall code): release v0.1.0, then after defect #17
 
 The gate runs on new code, so findings already in the code did not block the merge of #7. The first analysis of `main`
 ([pipeline run][main-run], [SonarQube Cloud][main-sonar]) measured them against the plan's overall targets.
 Profile: "Sonar way extended" for TypeScript and JavaScript. No rule is deactivated: every rule that fired pointed at code to
 fix or to record as debt.
 
-| Metric | Plan v1 target | `main` at v0.1.0 | Action |
-|---|---|---|---|
-| Line coverage | ≥ 80% | 5.0% of 12,330 lines of code | Gap: the agent core is tested, the React views and the 3D office are not. The gate on new code raises it with each change; tests for the views are planned for Phase 3 |
-| Duplicated lines | ≤ 3% | 0.5% | Met |
-| Reliability rating | A | D: 5 bugs (S2871, sort without a compare function) | Defect [#17][i17], fixed in [PR #16][pr16] |
-| Security rating | A | B: 1 vulnerability (S8475, unchecked value saved in browser storage) | Defect [#17][i17], fixed in [PR #16][pr16] |
-| Maintainability rating | A | A (78 code smells) | Met |
-| Blocker and critical issues | 0 | 0 blocker; 48 critical: 40 cognitive complexity (S3776), 5 S2871, 3 S3735 | S2871 and S3735 fixed in [PR #16][pr16]; the 40 complexity findings are recorded as debt for Phase 3 |
-| Security hotspots reviewed | 100% | 100% (no hotspots) | Met |
+| Metric | Plan v1 target | `main` at v0.1.0 | Action | `main` after [PR #16][pr16] (commit f63cb86) |
+|---|---|---|---|---|
+| Line coverage | ≥ 80% | 5.0% of 12,330 lines of code | Gap: the agent core is tested, the React views and the 3D office are not. The gate on new code raises it with each change; tests for the views are planned for Phase 3 | 13.0% (view tests added in PR #16) |
+| Duplicated lines | ≤ 3% | 0.5% | Met | 0.5% |
+| Reliability rating | A | D: 5 bugs (S2871, sort without a compare function) | Defect [#17][i17], fixed in [PR #16][pr16] | A (0 bugs) |
+| Security rating | A | B: 1 vulnerability (S8475, unchecked value saved in browser storage) | Defect [#17][i17], fixed in [PR #16][pr16] | A (0 vulnerabilities) |
+| Maintainability rating | A | A (78 code smells) | Met | A (75 code smells) |
+| Blocker and critical issues | 0 | 0 blocker; 48 critical: 40 cognitive complexity (S3776), 5 S2871, 3 S3735 | S2871 and S3735 fixed in [PR #16][pr16]; the 40 complexity findings are recorded as debt for Phase 3 | 0 blocker; 40 critical, all cognitive complexity (S3776) |
+| Security hotspots reviewed | 100% | 100% (no hotspots) | Met | 100% (no hotspots) |
 
 [green]: https://github.com/DevLa1th/ai-agents/actions/runs/50110897999
 [audit-fail]: https://github.com/DevLa1th/ai-agents/actions/runs/50110459495/job/154505715170
