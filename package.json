@@ -1,6 +1,6 @@
 {
   "name": "agentoffice",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "A visual multi-agent workspace: watch a pixel-art team of AI agents build a project together.",
   "type": "module",
