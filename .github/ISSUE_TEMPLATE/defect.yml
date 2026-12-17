@@ -1,0 +1,48 @@
+name: Defect
+description: Something in AgentOffice does not work as it should.
+title: "defect: "
+labels: ["type: defect"]
+body:
+  - type: markdown
+    attributes:
+      value: "Lifecycle on the board: New → Triaged → In progress → In review → Verified → Closed (or Rejected). Triage sets the severity and priority labels."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Start a run with the simulated brain\n2. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should have happened
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity (reporter's estimate)
+      options:
+        - "S1 critical: a run cannot start, or data or the API key is exposed"
+        - "S2 major: a feature fails and there is no workaround"
+        - "S3 minor: a feature fails but there is a workaround"
+        - "S4 trivial: cosmetic"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: "v1.0.0 or a commit hash"
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Server log lines, a screenshot, or the failing pipeline run. Remove any key or token first.

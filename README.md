@@ -339,3 +339,11 @@ Add an entry to `shared/templates.ts`, and for simulated mode a spec in `specFor
 - Iris's contrast check can't measure text on gradients or images (the report counts those, and a real model judges them from the screenshots). Pages longer than four screens are shown as the first three plus the bottom.
 - Screenshots are kept in `data/screenshots/` (roughly 100 to 300 KB per review) and are never deleted automatically.
 - Simulated mode understands a fixed set of feedback words (colors, darker or lighter, bigger or smaller headings, rounder or sharper, serif or sans or mono, playful or professional). Other comments are recorded as preferences and acknowledged, but don't change the files.
+
+## Quality toolchain
+
+[![Quality pipeline](https://github.com/DevLa1th/ai-agents/actions/workflows/quality.yml/badge.svg)](https://github.com/DevLa1th/ai-agents/actions/workflows/quality.yml)
+
+- `npm test` runs the unit tests; `npm run test:coverage` also writes `coverage/lcov.info`.
+- `docker compose up --build` runs AgentOffice in Docker on http://localhost:8787 (simulated brain unless `.env` says otherwise).
+- Every pull request runs the quality pipeline (`.github/workflows`), and SonarQube Cloud analyses it. The gate in `quality-gate.json` must pass before merging. See `CONTRIBUTING.md` for how changes are made.

@@ -1,0 +1,7 @@
+# Code owners review pull requests that change their files.
+# Branch protection on main requires one approving review from another group member.
+# Add the reviewing group member's GitHub username to each line when they join, e.g. "* @DevLa1th @their-username".
+*                 @DevLa1th
+/.github/         @DevLa1th
+/server/brains/   @DevLa1th
+/server/sandbox.ts @DevLa1th

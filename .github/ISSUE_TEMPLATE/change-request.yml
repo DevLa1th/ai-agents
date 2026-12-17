@@ -1,0 +1,52 @@
+name: Change request
+description: A planned change to the toolchain or the application. Opened before the change is made.
+title: "change: "
+labels: ["type: change-request"]
+body:
+  - type: textarea
+    id: change
+    attributes:
+      label: Change
+      description: What will change.
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Reason
+      options:
+        - Phase 1 feedback
+        - Phase 1 design (implementing it)
+        - Quality gate or SonarQube result
+        - Defect
+        - Dependabot, dependency review or image scan alert
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: link
+    attributes:
+      label: Feedback item, design element or alert it answers
+      placeholder: "e.g. DE4 quality toolchain design; Phase 1 feedback item 3"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Change control (GitHub)
+        - Docker environment
+        - SonarQube configuration
+        - CI pipeline
+        - Defect board
+        - Application
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: How the change is verified (the evidence that goes into the traceability matrix).
+    validations:
+      required: true
