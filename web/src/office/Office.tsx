@@ -92,7 +92,7 @@ export function Office({ state, now, speed = 1, reducedMotion, onSelectAgent, ch
           const ag = state.agents[id];
           const b = bubbles[id];
           return (
-            <div key={id} className="agent-anchor" ref={(el) => void (anchors.current[id] = el)} style={{ zIndex: b ? 3 + order.indexOf(b.seq) : 1 }}>
+            <div key={id} className="agent-anchor" ref={(el) => { anchors.current[id] = el; }} style={{ zIndex: b ? 3 + order.indexOf(b.seq) : 1 }}>
               {b && (
                 <div className="bubble" style={{ borderColor: a.color }}>
                   <span className="bubble-to">to {b.to}</span>

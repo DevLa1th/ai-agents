@@ -897,7 +897,7 @@ export default function Office3D({ state, now, speed = 1, reducedMotion, onSelec
           const slot = (anchors.current[id] ??= { bubble: null, name: null });
           return (
             <div key={id}>
-              <div className="agent-anchor" ref={(el) => void (slot.bubble = el)} style={{ zIndex: b ? 3 + order.indexOf(b.seq) : 1 }}>
+              <div className="agent-anchor" ref={(el) => { slot.bubble = el; }} style={{ zIndex: b ? 3 + order.indexOf(b.seq) : 1 }}>
                 {b && (
                   <div className="bubble" style={{ borderColor: a.color }}>
                     <span className="bubble-to">to {b.to}</span>
@@ -905,7 +905,7 @@ export default function Office3D({ state, now, speed = 1, reducedMotion, onSelec
                   </div>
                 )}
               </div>
-              <div className="agent-anchor" ref={(el) => void (slot.name = el)} style={{ zIndex: 2 }}>
+              <div className="agent-anchor" ref={(el) => { slot.name = el; }} style={{ zIndex: 2 }}>
                 <button
                   type="button"
                   className={`nametag ${b ? "speaking" : ""}`}

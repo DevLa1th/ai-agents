@@ -96,7 +96,7 @@ function runReport(s: UiState, now: number, reviews: number): string {
   const changed = Object.entries(s.files)
     .filter(([, f]) => f.by !== "user")
     .map(([path]) => `- ${path}`)
-    .sort();
+    .sort((a, b) => a.localeCompare(b, "en"));
   const editNote = run.project
     ? `\n## Changed files\nThe team changed or added these files in ${run.project}. Copy them back into your folder (or unzip the download over it):\n\n${changed.join("\n") || "- (none)"}\n`
     : "";

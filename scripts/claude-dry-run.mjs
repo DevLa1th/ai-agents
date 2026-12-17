@@ -547,7 +547,7 @@ async function main() {
     console.log(`  Cut-off reply:  ${cutOff ? "one build reply hit max_tokens; the agent retried" : "not exercised"}`);
     console.log(`  check_page:     ${stats.checks ?? 0} call(s) answered`);
     console.log(`  Screenshots:    ${stats.images ? `${stats.images} images reached the model (${seen.shots} shown in the chat)` : `none (${stats.lookError || "look_at_page was never answered"})`}`);
-    console.log(`  Files written:  ${[...seen.files].sort().join(", ") || "(none)"}${missing.length ? `  (missing: ${missing.join(", ")})` : ""}`);
+    console.log(`  Files written:  ${[...seen.files].sort((a, b) => a.localeCompare(b, "en")).join(", ") || "(none)"}${missing.length ? `  (missing: ${missing.join(", ")})` : ""}`);
     if (EDIT) console.log(`  Opened project: ${seen.userFiles.size} files copied in first; bad path ${seen.badImportRefused ? "refused" : "NOT refused"}; uncopied image and font ${editSeen.missingReported ? "REPORTED missing" : "not reported missing"}`);
     console.log(`  Chat messages:  ${seen.messages}`);
     console.log(`  Cost meter:     $${seen.cost.toFixed(4)} (fake token counts, real prices and cache rates)`);

@@ -101,9 +101,12 @@ export function TopBar({ state, info, conn, replaying, send, onOpenReplay, stage
     goalRef.current?.focus();
   }, [staged]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Only a model the server offers is kept, so the stored value is never raw input.
   const pickModel = (id: string) => {
-    setModel(id);
-    store.set("ao.model", id);
+    const offered = info?.models.find((m) => m.id === id);
+    if (!offered) return;
+    setModel(offered.id);
+    store.set("ao.model", offered.id);
   };
   const labelOf = (id: string) => info?.models.find((m) => m.id === id)?.label ?? id;
   // The badge names the model of the run on screen, or the one picked for the next run.
