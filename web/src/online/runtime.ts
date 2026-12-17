@@ -51,7 +51,7 @@ class MemoryWorkspace implements WorkspaceFiles {
   }
 
   async list() {
-    return [...this.files.keys()].sort();
+    return [...this.files.keys()].sort((a, b) => a.localeCompare(b, "en"));
   }
 
   async clear() {

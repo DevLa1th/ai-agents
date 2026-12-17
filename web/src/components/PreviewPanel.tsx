@@ -35,7 +35,7 @@ export const PreviewPanel = memo(function PreviewPanel({ files, lastFile, onDown
     return () => clearTimeout(t);
   }, [built]);
 
-  const names = Object.keys(files).sort();
+  const names = Object.keys(files).sort((a, b) => a.localeCompare(b, "en"));
   const selected = follow ? (lastFile ?? names[0] ?? null) : picked;
   const sel = selected ? files[selected] : undefined;
   const html = files["index.html"];

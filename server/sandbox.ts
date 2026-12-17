@@ -73,7 +73,7 @@ export class Workspace {
       }
     };
     await walk(this.root);
-    return out.sort();
+    return out.sort((a, b) => a.localeCompare(b, "en"));
   }
 
   async clear() {
