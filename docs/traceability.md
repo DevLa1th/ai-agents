@@ -23,7 +23,7 @@ Each condition is tested one step past its threshold in [`tests/quality-gate.tes
 
 | Id | Condition | Threshold | Metric | PR #7 value (green run) | Failing evidence |
 |---|---|---|---|---|---|
-| QG1 | Line coverage on new code | ≥ 80% | `new_line_coverage` | 94.2% (69 lines, 4 uncovered) | unit test |
+| QG1 | Line coverage on new code | ≥ 80% | `new_line_coverage` | 94.2% (69 lines, 4 uncovered) | unit test; [run][qg1-fail]: PR #16 at 8.3% (12 new lines in untested views), passed after the view tests |
 | QG2 | Duplicated lines on new code | ≤ 3% | `new_duplicated_lines_density` | 0% | unit test |
 | QG3 | Reliability rating on new code | A | `new_reliability_rating` | A | unit test |
 | QG4 | Security rating on new code | A | `new_security_rating` | A | [run][gate-fail]: 3 new vulnerabilities, rating B ([#11][i11]) |
@@ -75,3 +75,4 @@ fix or to record as debt.
 [main-sonar]: https://sonarcloud.io/summary/overall?id=DevLa1th_ai-agents&branch=main
 [pr16]: https://github.com/DevLa1th/ai-agents/pull/16
 [i17]: https://github.com/DevLa1th/ai-agents/issues/17
+[qg1-fail]: https://github.com/DevLa1th/ai-agents/actions/runs/50136479984

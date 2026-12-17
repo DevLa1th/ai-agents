@@ -4,6 +4,14 @@ All notable changes, newest first. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+- Component tests in jsdom for the model picker, the file lists and both offices (the 3D one without WebGL).
+- `docs/traceability.md`: SQA plan v1 objectives and risks to metric, setting and evidence; the first analysis of `main`.
+
+### Fixed
+- File lists and the run report sort file names with a compare function, the same way on every machine (#17).
+- The model picker stores a model only if the server offers it (#17).
+
 ## [0.1.0] - 2026-12-17
 
 First baseline under change control (SQA plan v1, section 7: first green pipeline and quality gate, tag `v0.1.0`). Every change from here on goes through an issue, a pull request, the quality pipeline and a review.
