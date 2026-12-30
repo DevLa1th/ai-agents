@@ -9,6 +9,8 @@ data/
 
 # Local tooling (not part of the source)
 .claude/
+# ...except the copied skill projects, which keep their skills in .claude/
+!skills-md/*/.claude/
 
 # Course documents carry names and student IDs: keep them out of the public repo
 docs/*.docx

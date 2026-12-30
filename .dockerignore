@@ -17,5 +17,6 @@ reports/
 .git/
 .github/
 tests/
+skills-md/
 *.md
 !README.md
